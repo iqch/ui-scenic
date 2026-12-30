@@ -39,6 +39,8 @@ pub struct Layer<D> {
     pub name:String,
     pub visible:bool,
     pub locked:bool,
+    #[serde(default)]
+    pub header_color:Option<[u8;3]>,
     pub keys:BTreeMap<u32,Key<D>>,
     pub animation:Animation,
     #[serde(skip)]
@@ -70,7 +72,7 @@ impl<D> Key<D>{
 }
 impl<D> Layer<D>{
     pub fn new(name:impl Into<String>,data:D)->Self{
-        Self{name:name.into(),visible:true,locked:false,keys:BTreeMap::from([(1,Key::new(data))]),animation:Animation::default(),scenic_source:None}
+        Self{name:name.into(),visible:true,locked:false,header_color:None,keys:BTreeMap::from([(1,Key::new(data))]),animation:Animation::default(),scenic_source:None}
     }
     pub fn held(&self,f:u32)->Option<&Key<D>>{self.keys.range(..=f).next_back().map(|(_,k)|k)}
     pub fn span(&self,f:u32,channel:&str)->Option<(&D,&D,f32)>{

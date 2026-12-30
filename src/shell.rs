@@ -145,7 +145,8 @@ impl<D:Clone> Workspace<D>{
             ui.selectable_value(&mut t.motion,false,if timed{"Timeline"}else{"Layers"});
             if timed && self.motion_editor{ui.selectable_value(&mut t.motion,true,"Motion Editor");}
         });
-        lower.horizontal(|ui|{
+        lower.spacing_mut().item_spacing.x=3.;
+        egui::ScrollArea::horizontal().id_salt("transport").show(&mut lower,|ui|ui.horizontal(|ui|{
             egui::ComboBox::from_id_salt("scene").width(100.).selected_text(&doc.scenes[t.scene].name).show_ui(ui,|ui|{
                 for (i,s) in doc.scenes.iter().enumerate(){ui.selectable_value(&mut t.scene,i,&s.name);}
             });
@@ -156,11 +157,42 @@ impl<D:Clone> Workspace<D>{
             if ui.add_enabled(doc.scenes.len()>1,egui::Button::new("− Scene")).clicked(){
                 doc.scenes.remove(t.scene);t.scene=t.scene.saturating_sub(1);t.layer=0;t.frame=1;t.clock=None;
             }
-            if let Some(l)=doc.scenes[t.scene].layers.get(if t.scene==old{t.layer}else{0}){
-                ui.separator();ui.add(egui::Label::new(&l.name).truncate());
+
+            if old!=t.scene{t.layer=0;t.frame=1;t.clock=None;}
+            let scene=&mut doc.scenes[t.scene];
+            if scene.layers.is_empty(){scene.layers.push(Layer::new("Layer 1",host.new_layer()));}
+            t.layer=t.layer.min(scene.layers.len()-1);
+            scene.frames=scene.frames.max(1);
+            ui.separator();
+            if let Some(rate)=doc.fps.map(|v|v.max(1)){
+                t.frame=t.frame.clamp(1,scene.frames);
+                let mut prev=t.frame;
+                if icons::button(ui,"chevrons-left","First frame",false){t.frame=1;}
+                if icons::button(ui,"chevron-left","Previous frame",false){t.frame=t.frame.saturating_sub(1).max(1);}
+                if icons::button(ui,if t.clock.is_some(){"pause"}else{"play"},"Play / Pause",false){
+                    if t.clock.is_some(){t.clock=None;}else{
+                        if t.frame==scene.frames{t.frame=1;}
+                        prev=t.frame;t.clock=Some((Instant::now(),t.frame));ui.ctx().request_repaint();
+                    }
+                }
+                if icons::button(ui,"chevron-right","Next frame",false){t.frame=t.frame.saturating_add(1).min(scene.frames);}
+                if icons::button(ui,"chevrons-right","Last frame",false){t.frame=scene.frames;}
+                if icons::button(ui,"rotate-cw","Loop",t.looping){t.looping=!t.looping;}
+                ui.separator();
+                ui.add(egui::DragValue::new(&mut t.frame).range(1..=scene.frames));
+                if prev!=t.frame{t.clock=None;}
+                ui.label(format!("{rate} fps   {:.2} s",(t.frame-1) as f32/rate as f32));
+                let l=&mut scene.layers[t.layer];
+                ui.add_enabled_ui(!l.locked,|ui|{
+                    if (icons::button(ui,"anicraft-insert-keyframe","Insert keyframe (F6)",false)||(ui.is_enabled()&&!ui.ctx().egui_wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::F6)&&!i.modifiers.shift))) && let Some(k)=l.held(t.frame).cloned(){l.keys.entry(t.frame).or_insert(k);}
+                    let can_delete=t.frame>1 && l.keys.contains_key(&t.frame);
+                    let delete=ui.add_enabled_ui(can_delete,|ui|icons::button(ui,"trash","Remove keyframe (Shift+F6)",false)).inner;
+                    if can_delete && (delete||(ui.is_enabled()&&!ui.ctx().egui_wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::F6)&&i.modifiers.shift))){l.keys.remove(&t.frame);}
+                    if let Some((_,key))=l.keys.range_mut(..=t.frame).next_back(){motion_editor::mode(ui,&mut key.tween,&mut key.motion);}
+                });
             }
-        });
-        if old!=t.scene{t.layer=0;t.frame=1;t.clock=None;}
+            ui.separator();ui.label(&scene.layers[t.layer].name);
+        }));
         let scene=&mut doc.scenes[t.scene];
         if scene.layers.is_empty(){scene.layers.push(Layer::new("Layer 1",host.new_layer()));}
         t.layer=t.layer.min(scene.layers.len()-1);
@@ -197,6 +229,11 @@ impl<D:Clone> Workspace<D>{
                     let title=layer.name.clone();
                     theme::section(ui,"layer",theme::Section::Rule,&title,None,|ui|{
                         theme::row(ui,"Name",|ui|{ui.text_edit_singleline(&mut layer.name);});
+                        theme::row(ui,"Layer colour",|ui|{
+                            let mut tint=layer.header_color.unwrap_or([128,128,128]);
+                            if ui.color_edit_button_srgb(&mut tint).changed(){layer.header_color=Some(tint);}
+                            if ui.add_enabled(layer.header_color.is_some(),egui::Button::new("Reset")).clicked(){layer.header_color=None;}
+                        });
                         theme::row(ui,"Controls",|ui|{
                             if icons::button(ui,if layer.visible{"eye"}else{"eye-off"},"Visibility",layer.visible){layer.visible=!layer.visible;}
                             if icons::button(ui,if layer.locked{"lock"}else{"lock-open"},"Lock",layer.locked){layer.locked=!layer.locked;}
@@ -206,33 +243,6 @@ impl<D:Clone> Workspace<D>{
                 });
             });
         }
-        lower.spacing_mut().item_spacing.x=3.;
-        if let Some(rate)=fps{
-            egui::ScrollArea::horizontal().id_salt("transport").show(&mut lower,|ui|ui.horizontal(|ui|{
-                let mut prev=t.frame;
-                if icons::button(ui,"chevrons-left","First frame",false){t.frame=1;}
-                if icons::button(ui,"chevron-left","Previous frame",false){t.frame=t.frame.saturating_sub(1).max(1);}
-                if icons::button(ui,if t.clock.is_some(){"pause"}else{"play"},"Play / Pause",false){
-                    if t.clock.is_some(){t.clock=None;}else{
-                        if t.frame==scene.frames{t.frame=1;}
-                        prev=t.frame;t.clock=Some((Instant::now(),t.frame));ui.ctx().request_repaint();
-                    }
-                }
-                if icons::button(ui,"chevron-right","Next frame",false){t.frame=t.frame.saturating_add(1).min(scene.frames);}
-                if icons::button(ui,"chevrons-right","Last frame",false){t.frame=scene.frames;}
-                if icons::button(ui,"rotate-cw","Loop",t.looping){t.looping=!t.looping;}
-                ui.separator();
-                ui.add(egui::DragValue::new(&mut t.frame).range(1..=scene.frames));
-                if prev!=t.frame{t.clock=None;}
-                ui.label(format!("{rate} fps   {:.2} s",(t.frame-1) as f32/rate as f32));
-                let l=&mut scene.layers[t.layer];
-                ui.add_enabled_ui(!l.locked,|ui|{
-                    if (ui.button("+ Key").clicked()||(!ui.ctx().egui_wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::F6)))) && let Some(k)=l.held(t.frame).cloned(){l.keys.entry(t.frame).or_insert(k);}
-                    if ui.add_enabled(t.frame>1&&l.keys.contains_key(&t.frame),egui::Button::new("− Key")).clicked(){l.keys.remove(&t.frame);}
-                    if let Some((_,key))=l.keys.range_mut(..=t.frame).next_back(){motion_editor::mode(ui,&mut key.tween,&mut key.motion);}
-                });
-            }));
-        }
         let prev=t.frame;
         lower.push_id((t.id,t.scene),|ui|{
             if t.motion{
@@ -241,7 +251,6 @@ impl<D:Clone> Workspace<D>{
                 let rect=ui.available_rect_before_wrap();
                 let bottom=(rect.bottom()-33.).max(rect.top());
                 let mut body=pane(ui,"tracks",Rect::from_min_max(rect.min,pos2(rect.right(),bottom)));
-                timeline(&mut body,scene,&mut t.layer,&mut t.frame,t.cell,timed);
                 let mut footer=pane(ui,"footer",Rect::from_min_max(pos2(rect.left(),bottom),rect.max));
                 footer.horizontal(|ui|{
                     if icons::button(ui,"plus","New layer",false){
@@ -252,7 +261,13 @@ impl<D:Clone> Workspace<D>{
                     }
                     if icons::button(ui,"up","Move layer up",false)&&t.layer>0{scene.layers.swap(t.layer,t.layer-1);t.layer-=1;}
                     if icons::button(ui,"chevron-down","Move layer down",false)&&t.layer+1<scene.layers.len(){scene.layers.swap(t.layer,t.layer+1);t.layer+=1;}
-                    if timed{ui.separator();ui.label("Zoom");ui.add(egui::Slider::new(&mut t.cell,4.0..=48.).show_value(false));}
+                    if timed{
+                        ui.separator();
+                        ui.label("Zoom");
+                        ui.spacing_mut().slider_width=(ui.available_width()-78.).clamp(40.,100.);
+                        ui.add(egui::Slider::new(&mut t.cell,4.0..=48.).show_value(false));
+                    }
+                    timeline_body(&mut body,scene,&mut t.layer,&mut t.frame,t.cell,timed,Some(ui));
                 });
             }
         });
@@ -298,6 +313,10 @@ pub fn stage(ui:&mut Ui,size:[u32;2],pan:&mut egui::Vec2,zoom:&mut f32)->Option<
 }
 
 pub fn timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:f32,timed:bool){
+    timeline_body(ui,s,active,frame,cell,timed,None);
+}
+
+fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:f32,timed:bool,footer:Option<&mut Ui>){
     let count=s.frames.max(1);
     let cell=cell.clamp(4.,48.);
     let key=ui.scope_id().with("scroll");
@@ -306,7 +325,7 @@ pub fn timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,c
     if size.y<30.||size.x<80.{return}
     let left=if timed{(size.x*0.35).clamp(140.,285.).min(size.x*0.65)}else{size.x};
     let max_x=if timed{(cell*count as f32-size.x+left).max(0.)}else{0.};
-    let height=size.y-if max_x>0.{20.}else{0.};
+    let height=if footer.is_none() && max_x>0.{(size.y-30.).max(0.)}else{size.y};
     let (rect,r)=ui.allocate_exact_size(vec2(size.x,height),Sense::click_and_drag());
     let split=rect.left()+left;
     let row=28.;
@@ -325,8 +344,12 @@ pub fn timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,c
         ui.data_mut(|d|d.insert_temp(key.with("last"),*frame));
     }
     if max_x>0.{
-        ui.spacing_mut().slider_width=size.x-4.;
-        ui.add(egui::Slider::new(&mut offset.x,0.0..=max_x).show_value(false));
+        let bar=footer.unwrap_or(&mut *ui);
+        let width=bar.available_width()-4.;
+        if width>=24.{
+            bar.spacing_mut().slider_width=width;
+            bar.add(egui::Slider::new(&mut offset.x,0.0..=max_x).show_value(false)).on_hover_text("Scroll timeline");
+        }
     }
     ui.data_mut(|d|d.insert_temp(key,offset));
     let x=|f:u32|split+(f as f32-0.5)*cell-offset.x;
@@ -340,8 +363,20 @@ pub fn timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,c
                 *active=i;
                 if r.clicked() && q.x<split && q.x>=split-26.{l.locked=!l.locked;}
                 else if r.clicked() && q.x<split && q.x>=split-52.{l.visible=!l.visible;}
+                else if r.clicked() && q.x>=split-78. && q.x<split-52.{ui.data_mut(|d|d.insert_temp(key.with("colour"),Some(i)));}
             }
         }
+    }
+    if let Some(i)=ui.data(|d|d.get_temp::<Option<usize>>(key.with("colour"))).flatten(){
+        let mut open=true;
+        if let Some(l)=s.layers.get_mut(i){
+            egui::Window::new("Layer colour").id(key.with("colour_window")).collapsible(false).resizable(false).open(&mut open).show(ui.ctx(),|ui|{
+                let mut tint=l.header_color.unwrap_or([128,128,128]);
+                if ui.color_edit_button_srgb(&mut tint).changed(){l.header_color=Some(tint);}
+                if ui.button("Reset").clicked(){l.header_color=None;}
+            });
+        }else{open=false;}
+        if !open{ui.data_mut(|d|d.insert_temp(key.with("colour"),None::<usize>));}
     }
     let p=ui.painter_at(rect);
     p.text(rect.left_top()+vec2(5.,12.),egui::Align2::LEFT_CENTER,"Layers",egui::FontId::proportional(13.),T.text);
@@ -350,12 +385,20 @@ pub fn timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,c
     for (i,l) in s.layers.iter().enumerate(){
         let y=top+(i as f32+0.5)*row-offset.y;
         if y<top-14.{continue}if y>rect.bottom()+14.{break}
-        if i==*active{rows.rect_filled(Rect::from_min_max(pos2(rect.left(),y-13.),pos2(split,y+13.)),0.,T.accent_dim);}
+        let base=if i==*active{T.accent_dim}else{T.panel};
+        let header=l.header_color.map_or(base,|tint|{
+            let mix=|a:u8,b:u8|(0.7*a as f32+0.3*b as f32).round() as u8;
+            C::from_rgb(mix(base.r(),tint[0]),mix(base.g(),tint[1]),mix(base.b(),tint[2]))
+        });
+        rows.rect_filled(Rect::from_min_max(pos2(rect.left(),y-13.),pos2(split,y+13.)),0.,header);
+        rows.rect_filled(Rect::from_min_size(pos2(rect.left(),y-13.),vec2(4.,26.)),0.,T.span);
+        let tint=l.header_color.unwrap_or([128,128,128]);
+        rows.rect_filled(Rect::from_center_size(pos2(split-65.,y),vec2(13.,13.)),2.,C::from_rgb(tint[0],tint[1],tint[2]));
         icons::draw(&rows,Rect::from_center_size(pos2(rect.left()+13.,y),vec2(15.,15.)),"anicraft-layer",T.text);
         for (dx,name) in [(39.,if l.visible{"eye"}else{"eye-off"}),(13.,if l.locked{"lock"}else{"lock-open"})]{
             icons::draw(&rows,Rect::from_center_size(pos2(split-dx,y),vec2(16.,16.)),name,T.text);
         }
-        rows.with_clip_rect(rows.clip_rect().intersect(Rect::from_min_max(rect.min,pos2(split-53.,rect.bottom())))).text(pos2(rect.left()+26.,y),egui::Align2::LEFT_CENTER,&l.name,egui::FontId::proportional(13.),T.text);
+        rows.with_clip_rect(rows.clip_rect().intersect(Rect::from_min_max(rect.min,pos2(split-78.,rect.bottom())))).text(pos2(rect.left()+26.,y),egui::Align2::LEFT_CENTER,&l.name,egui::FontId::proportional(13.),T.text);
         if timed{
             let start=l.keys.range(..=lo).next_back().map_or(lo,|(&f,_)|f);
             let mut keys=l.keys.range(start..).peekable();

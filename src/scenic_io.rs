@@ -32,7 +32,7 @@ impl<D: ScenicData> Document<D> {
             for l in s.children.iter().filter(|p|p.kind=="Layer" && p.specifier=="def") {
                 let mut keys=BTreeMap::from([(1,read_key(l)?)]);
                 for k in l.children.iter().filter(|p|p.kind=="UiKey") { let f=get(k,"frame").and_then(number).filter(|f|*f>1).ok_or_else(||error("invalid key frame"))?; if keys.insert(f,read_key(k)?).is_some(){return Err(error("duplicate key frame"));} }
-                layers.push(Layer { name:name(l),visible:flag(l,"visible",true),locked:flag(l,"locked",false),keys,animation:json(l,"uiAnimation")?.unwrap_or_default(),scenic_source:Some(l.clone()) });
+                layers.push(Layer { name:name(l),visible:flag(l,"visible",true),locked:flag(l,"locked",false),header_color:match get(l,"uiLayerColor"){Some(Value::Tuple(v)) if v.len()==3 => (||Some([u8::try_from(number(&v[0])?).ok()?,u8::try_from(number(&v[1])?).ok()?,u8::try_from(number(&v[2])?).ok()?]))(),_=>None},keys,animation:json(l,"uiAnimation")?.unwrap_or_default(),scenic_source:Some(l.clone()) });
             }
             let timing=pair(s,"timing").unwrap_or([1,120]);
             if timing[0]!=1 || timing[1]==0 {return Err(error("editor requires timing starting at frame 1"));}
@@ -67,6 +67,7 @@ impl<D: ScenicData> Document<D> {
             for l in &s.layers {
                 let mut q=l.scenic_source.clone().unwrap_or_else(||fresh("Layer",&unique(&[p.children.clone(),reserved.clone()].concat(),"Layer")));
                 named(&mut q,&l.name);set(&mut q,"visible","bool",atom(l.visible));set(&mut q,"locked","bool",atom(l.locked));put_json(&mut q,"uiAnimation",&l.animation)?;
+                if let Some(c)=l.header_color{set(&mut q,"uiLayerColor","int3",Value::Tuple(c.into_iter().map(atom).collect()));}else{q.properties.remove("uiLayerColor");}
                 let old=q.children.clone();q.children.retain(|n|n.kind!="UiKey");
                 write_key(l.keys.get(&1).ok_or_else(||error("missing first key"))?,&mut q)?;
                 for (&f,k) in l.keys.range(2..) {let mut n=old.iter().find(|n|n.kind=="UiKey"&&get(n,"frame").and_then(number)==Some(f)).cloned().unwrap_or_else(||fresh("UiKey",&unique(&q.children,"Key")));set(&mut n,"frame","uint",atom(f));write_key(k,&mut n)?;q.children.push(n);}

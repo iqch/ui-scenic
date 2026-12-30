@@ -28,6 +28,7 @@ fn builtin(name:&str)->Option<&'static [u8]>{
         "chevrons-left"=>Some(include_bytes!("../assets/icons/chevrons-left.svg")),
         "chevrons-right"=>Some(include_bytes!("../assets/icons/chevrons-right.svg")),
         "rotate-cw"=>Some(include_bytes!("../assets/icons/rotate-cw.svg")),
+        "anicraft-insert-keyframe"=>Some(include_bytes!("../assets/icons/anicraft-insert-keyframe.svg")),
         "anicraft-layer"=>Some(include_bytes!("../assets/icons/anicraft-layer.svg")),
 
         "chevron-down"=>Some(include_bytes!("../assets/icons/chevron-down.svg")),

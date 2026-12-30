@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R6'
-$commitMessage = 'UI-R6: Handle optional easing and expose MDI tab selection'
+$revision = 'UI-R8'
+$commitMessage = 'UI-R8: Compact transport and layer colours'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
