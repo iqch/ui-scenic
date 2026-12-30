@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R5'
-$commitMessage = 'UI-R5: Separate Stage and Timeline and align workspace controls'
+$revision = 'UI-R6'
+$commitMessage = 'UI-R6: Handle optional easing and expose MDI tab selection'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

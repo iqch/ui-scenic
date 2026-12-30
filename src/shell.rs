@@ -43,6 +43,12 @@ impl<D> Workspace<D>{
     pub fn new(mode:Mode)->Self{
         Self{mode,tabs:vec![],active:0,next:0,dock:None,tools:vec![],motion_editor:false}
     }
+    pub fn active_index(&self)->usize{self.active}
+    pub fn activate(&mut self,index:usize)->bool{
+        if index>=self.tabs.len(){return false}
+        self.active=index;
+        true
+    }
     pub fn active(&mut self)->Option<&mut Tab<D>>{self.tabs.get_mut(self.active)}
     pub fn documents(&self)->impl Iterator<Item=&Document<D>>{self.tabs.iter().map(|t|&t.document)}
     pub fn open(&mut self,document:Document<D>)->Result<(),Document<D>>{
@@ -71,6 +77,8 @@ impl<D:Clone> Workspace<D>{
         egui::Panel::top("scenic.menu").frame(egui::Frame::NONE.fill(T.chrome)).show(ui,|ui|{
             egui::MenuBar::new().ui(ui,|ui|{ui.add_space(7.);host.menu(ui,self);});
         });
+        let previous=self.active;
+        let mut switched=false;
         egui::Panel::top("scenic.tabs").frame(egui::Frame::NONE.fill(T.chrome)).show(ui,|ui|{
             egui::ScrollArea::horizontal().show(ui,|ui|ui.horizontal(|ui|{
                 let mut close=None;
@@ -84,13 +92,16 @@ impl<D:Clone> Workspace<D>{
                         .text(rect.left_center()+vec2(9.,0.),egui::Align2::LEFT_CENTER,&t.document.title,egui::FontId::proportional(13.),T.text);
                     p.text(rect.right_center()-vec2(13.,0.),egui::Align2::CENTER_CENTER,"×",egui::FontId::proportional(16.),T.text_dim);
                     if r.clicked(){
-                        self.active=i;
+                        switched=i!=previous;self.active=i;
                         if r.interact_pointer_pos().is_some_and(|q|q.x>=end)&&host.close(&t.document){close=Some(i);}
                     }
                 }
-                if close.is_some(){let _=self.close_active();}
+                if close.is_some(){let _=self.close_active();switched=true;}
             }));
         });
+        // The host binds its editing state in menu(). Never edit another
+        // document with the previous tab's selection or command queue.
+        if switched {ui.ctx().request_repaint();return}
         let Some(t)=self.tabs.get_mut(self.active) else{return};
         let doc=&mut t.document;
         if doc.scenes.is_empty(){doc.scenes.push(Scene::new("Scene 1",host.new_layer()));}

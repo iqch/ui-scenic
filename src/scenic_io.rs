@@ -21,8 +21,8 @@ fn put_json<T: Serialize>(p: &mut Prim, key: &str, value: &T) -> Result<()> { se
 fn fresh(kind: &str, name: &str) -> Prim { Prim { specifier:"def".into(),kind:kind.into(),name:name.into(),..Prim::default() } }
 fn unique(children: &[Prim], prefix: &str) -> String { (1..).map(|i|format!("{prefix}{i}")).find(|n| !children.iter().any(|p| &p.name==n)).unwrap() }
 fn named(p: &mut Prim, display: &str) { set(p,"displayName","string",Value::String(display.into())); }
-fn read_key<D: ScenicData>(p: &Prim) -> Result<Key<D>> { Ok(Key { data:D::read_data(p)?,tween:flag(p,"uiTween",false),motion:json(p,"uiMotion")?,motion_channels:json(p,"uiMotionChannels")?.unwrap_or_default() }) }
-fn write_key<D: ScenicData>(k: &Key<D>, p: &mut Prim) -> Result<()> { k.data.write_data(p)?; set(p,"uiTween","bool",atom(k.tween)); put_json(p,"uiMotion",&k.motion)?; put_json(p,"uiMotionChannels",&k.motion_channels) }
+fn read_key<D: ScenicData>(p: &Prim) -> Result<Key<D>> { Ok(Key { data:D::read_data(p)?,tween:flag(p,"uiTween",false),motion:json::<Option<motion::MotionCurve>>(p,"uiMotion")?.flatten(),motion_channels:json(p,"uiMotionChannels")?.unwrap_or_default() }) }
+fn write_key<D: ScenicData>(k: &Key<D>, p: &mut Prim) -> Result<()> { k.data.write_data(p)?; set(p,"uiTween","bool",atom(k.tween)); if let Some(curve)=k.motion {put_json(p,"uiMotion",&curve)?;}else{p.properties.remove("uiMotion");} put_json(p,"uiMotionChannels",&k.motion_channels) }
 impl<D: ScenicData> Document<D> {
     pub fn from_scenic(source: scenic::Document) -> Result<Self> {
         let root = source.roots.iter().find(|p|p.kind=="Document" && p.specifier=="def").ok_or_else(||error("missing Document"))?;
