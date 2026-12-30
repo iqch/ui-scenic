@@ -80,7 +80,7 @@ pub fn show<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32){
                         ui.add_enabled_ui(!locked,|ui|{
                             let old=value;
                             if discrete{let mut on=value>=0.5;if ui.checkbox(&mut on,"").changed(){value=if on{1.}else{0.};}}else{ui.add_sized([65.,20.],crate::numeric_drag::DragValue::new(&mut value).speed(0.01));}
-                            let toggle=ui.button(if keyed{"◆"}else{"◇"}).clicked();
+                            let toggle=crate::icons::button(ui,if keyed{"channel-key-on"}else{"channel-key-off"},if keyed{"Remove channel key"}else{"Insert channel key"},keyed);
                             if toggle||value!=old {selected=name.clone();ui.data_mut(|d|d.remove::<Picks>(id.with("keys")));let c=l.scalar_channels.entry(name.clone()).or_default();c.discrete=discrete;if toggle&&keyed&&value==old{c.keys.remove(&f);}else{let k=c.keys.entry(f).or_insert_with(||{let mut k=crate::motion::ScalarKey::new(value);k.interpolation=crate::motion::Interpolation::Bezier;k});k.value=value;if discrete{k.interpolation=crate::motion::Interpolation::Hold;c.post=PostExtrapolation::Hold;}}}
                         });
                     });});}
@@ -288,7 +288,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     if rect.width()<120.||rect.height()<75.{return}
     let r=Rect::from_min_max(rect.min+vec2(54.,42.),rect.max-vec2(10.,8.));
     let p=ui.painter_at(rect);p.rect_filled(rect,0.,T.panel_alt);
-    let lane=r.top()-11.;
+    let lane=r.top()-8.;
     p.rect_filled(Rect::from_min_max(rect.min,pos2(rect.right(),r.top())),0.,T.header);
     let pt=|f:f32,y:f32|pos2(r.left()+(f-start)*r.width()/span,r.bottom()-(y-lo)*r.height()/(hi-lo));
     let time=|x:f32|(start+(x-r.left())*span/r.width()).round().clamp(1.,frames as f32) as u32;
@@ -300,10 +300,17 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         let q=pt(start,y);p.line_segment([q,pt(end,y)],Stroke::new(1.,if y.abs()<1e-6{T.control_edge}else{T.separator}));
         text(q-vec2(5.,0.),egui::Align2::RIGHT_CENTER,format!("{y:.2}"));
     }
-    let tick=nice_step(span*240./r.width()).ceil().max(1.);
-    for i in 0..128{let x=start.ceil()+i as f32*tick;if x>end{break}
-        let q=pt(x,hi);p.line_segment([q,pt(x,lo)],Stroke::new(1.,T.separator));
-        text(pos2(q.x,rect.top()+10.),egui::Align2::CENTER_CENTER,format!("{x:.0}"));
+    let cell=r.width()/span;
+    let stride=if cell<8.{10u32}else{5u32};
+    let ruler=p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(r.left(),rect.top()),pos2(r.right(),r.bottom()))));
+    let first=start.ceil() as u32;
+    let last=end.floor().min(frames as f32) as u32;
+    let tick_top=rect.top()+24.;
+    for f in (first..=last).filter(|f|*f==1||*f%stride==0){
+        let q=pt(f as f32,hi);
+        p.line_segment([q,pt(f as f32,lo)],Stroke::new(1.,T.separator));
+        ruler.text(pos2(q.x,tick_top-12.),egui::Align2::CENTER_CENTER,f.to_string(),crate::theme::font(crate::theme::Type::Caption),T.text_dim);
+        ruler.vline(q.x,tick_top-4. ..=tick_top,Stroke::new(1.,T.text_dim));
     }
     let gp=p.with_clip_rect(r.intersect(ui.clip_rect()));
     let pointer=res.interact_pointer_pos().or_else(||res.hover_pos());
@@ -381,9 +388,11 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     }
     let x=pt(*frame as f32,lo).x;
     if x>=r.left() && x<=r.right(){
-        p.line_segment([pos2(x,rect.top()),pos2(x,r.bottom())],Stroke::new(1.4,ACCENT));
-        p.rect_filled(Rect::from_center_size(pos2(x,rect.top()+10.),vec2(31.,18.)),2.,ACCENT);
-        p.text(pos2(x,rect.top()+10.),egui::Align2::CENTER_CENTER,frame.to_string(),egui::FontId::monospace(11.),C::BLACK);
+        ruler.vline(x,tick_top..=r.bottom(),Stroke::new(1.5,T.playhead));
+        let w=(frame.to_string().len() as f32*7.+10.).max(22.);
+        let center=pos2(x.max(r.left()+w/2.).min(r.right()-w/2.),tick_top-12.);
+        ruler.rect_filled(Rect::from_center_size(center,vec2(w,20.)),3.,T.playhead);
+        ruler.text(center,egui::Align2::CENTER_CENTER,frame.to_string(),crate::theme::font(crate::theme::Type::Caption),T.ink);
     }
     let add=ui.input(|i|i.modifiers.shift||i.modifiers.command);
     if res.clicked() || res.drag_started(){

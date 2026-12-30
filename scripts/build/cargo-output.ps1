@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R10'
-$commitMessage = 'UI-R10: Toggle playback with Space'
+$revision = 'UI-R12'
+$commitMessage = 'UI-R12: Match Motion Editor frame ruler to Timeline'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
@@ -21,6 +21,8 @@ $revisionFiles = @(
     'assets/icons/rotate-cw.svg'
     'assets/icons/anicraft-layer.svg'
     'assets/icons/anicraft-insert-keyframe.svg'
+    'assets/icons/channel-key-on.svg'
+    'assets/icons/channel-key-off.svg'
     'assets/icons/eye.svg'
     'assets/icons/lock-open.svg'
     'assets/icons/lock.svg'

@@ -23,6 +23,8 @@ pub fn load(ctx:&egui::Context,name:&str,path:impl AsRef<std::path::Path>)->Resu
 }
 fn builtin(name:&str)->Option<&'static [u8]>{
     match name {
+        "channel-key-on"=>Some(include_bytes!("../assets/icons/channel-key-on.svg")),
+        "channel-key-off"=>Some(include_bytes!("../assets/icons/channel-key-off.svg")),
         "chevron-left"=>Some(include_bytes!("../assets/icons/chevron-left.svg")),
         "up"=>Some(include_bytes!("../assets/icons/up.svg")),
         "chevrons-left"=>Some(include_bytes!("../assets/icons/chevrons-left.svg")),
