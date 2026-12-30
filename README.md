@@ -1,4 +1,4 @@
-# ui-scenic · UI-R14
+# ui-scenic · UI-R18
 
 Общий каркас Any Crafts для egui 0.37. Пакет ui-scenic, импорт ui_scenic. Зависимость потребителя в Cargo.toml
 
@@ -60,3 +60,6 @@ UI-R16: double-click a layer name to edit it in place; Enter or focus loss commi
 Names: ASCII identifiers, unique among siblings. Invalid names are rejected. Stable internal prim paths are retained by the editor.
 
 UI-R17: restored layer color and optional motion persistence; requires published SC-R2.
+
+## UI-R18
+motion_timeline использует общую сетку Timeline. Хост передаёт видимые строки, глубину и номера кадров изменённых каналов через MotionTracks. События перестановки, раскрытия и сдвига ключей применяет владелец документа. Zoom и прокрутка располагаются в переданной нижней строке.

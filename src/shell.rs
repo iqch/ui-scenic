@@ -327,7 +327,33 @@ pub fn timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,c
     timeline_body(ui,s,active,frame,cell,timed,None);
 }
 
+/// Optional host-owned motion tracks. No structural keys are generated.
+#[derive(Default)]
+pub struct MotionTracks {
+    pub times:Vec<std::collections::BTreeSet<u32>>,
+    pub depth:Vec<usize>,
+    pub derived:Vec<bool>,
+    pub expanded:Vec<Option<bool>>,
+    pub toggle:Option<usize>,
+    pub reorder:Option<(usize,usize)>,
+    pub retime:Option<(usize,u32,u32)>,
+    pub reveal:bool,
+}
+
+/// Standard tracks with the scrollbar following the host controls and zoom.
+pub fn motion_timeline<D>(ui:&mut Ui,footer:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,tracks:&mut MotionTracks){
+    footer.separator();
+    footer.label("Zoom");
+    footer.spacing_mut().slider_width=(footer.available_width()-78.).clamp(40.,100.);
+    footer.add(egui::Slider::new(cell,4.0..=48.).show_value(false));
+    timeline_impl(ui,s,active,frame,*cell,true,Some(footer),Some(tracks));
+}
+
 fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:f32,timed:bool,footer:Option<&mut Ui>){
+    timeline_impl(ui,s,active,frame,cell,timed,footer,None);
+}
+
+fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:f32,timed:bool,footer:Option<&mut Ui>,mut motion:Option<&mut MotionTracks>){
     let count=s.frames.max(1);
     let cell=cell.clamp(4.,48.);
     let key=ui.scope_id().with("scroll");
@@ -342,6 +368,7 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     let row=28.;
     let top=rect.top()+24.;
     let max_y=(s.layers.len() as f32*row+24.-height).max(0.);
+    if motion.as_ref().is_some_and(|t|t.reveal){offset.y=max_y;}
     if r.hovered(){
         let wheel=ui.input(|i|i.smooth_scroll_delta);
         offset.x-=wheel.x;
@@ -373,8 +400,26 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     if rename.is_none() && r.double_clicked() && let Some(q)=r.interact_pointer_pos(){
         if q.x>=rect.left()+26. && q.x<split-78. && q.y>=top{
             let i=((q.y-top+offset.y)/row) as usize;
-            if let Some(l)=s.layers.get(i){*active=i;rename=Some((i,l.name.clone()));begin_rename=true;}
+            if !motion.as_ref().is_some_and(|t|t.derived.get(i)==Some(&true)) && let Some(l)=s.layers.get(i){*active=i;rename=Some((i,l.name.clone()));begin_rename=true;}
         }
+    }
+    let notes=key.with("motion_drag");
+    let mut note=ui.data(|d|d.get_temp::<(usize,u32)>(notes));
+    if let Some(t)=motion.as_deref_mut(){
+        if r.drag_started() && let Some(q)=ui.input(|i|i.pointer.press_origin()) && q.x>=split && q.y>=top {
+            let i=((q.y-top+offset.y)/row) as usize;
+            let f=at(q.x);
+            if t.times.get(i).is_some_and(|v|v.contains(&f)) && s.layers.get(i).is_some_and(|l|!l.locked){
+                note=Some((i,f));*active=i;
+                ui.data_mut(|d|d.insert_temp(notes,(i,f)));
+            }
+        }
+        if let Some((i,f))=note && let Some(q)=r.interact_pointer_pos(){
+            let to=at(q.x);
+            if r.drag_stopped() && to!=f{t.retime=Some((i,f,to));}
+            if r.dragged(){ui.painter_at(rect).vline(x(to),top..=rect.bottom(),Stroke::new(2.,T.selection));}
+        }
+        if !ui.input(|i|i.pointer.primary_down()){ui.data_mut(|d|d.remove::<(usize,u32)>(notes));}
     }
     let drag_key=key.with("layer_drag");
     let mut moving=ui.data(|d|d.get_temp::<usize>(drag_key));
@@ -388,7 +433,8 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             if !s.layers.is_empty(){
                 let to=(((q.y-top+offset.y)/row).floor().max(0.) as usize).min(s.layers.len()-1);
                 if r.drag_stopped() && from<s.layers.len() && from!=to{
-                    let layer=s.layers.remove(from);s.layers.insert(to,layer);*active=to;
+                    if let Some(t)=motion.as_deref_mut(){t.reorder=Some((from,to));}
+                    else{let layer=s.layers.remove(from);s.layers.insert(to,layer);*active=to;}
                 }else if r.dragged(){
                     let y=top+(to as f32+if to>from{1.}else{0.})*row-offset.y;
                     ui.painter_at(rect).hline(rect.left()..=split,y.clamp(top,rect.bottom()),Stroke::new(2.,T.selection));
@@ -396,13 +442,14 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             }
         }
         if r.drag_stopped() || !ui.input(|i|i.pointer.primary_down()){ui.data_mut(|d|d.remove::<usize>(drag_key));}
-    }else if rename.is_none() && (r.clicked()||r.dragged()) && let Some(q)=r.interact_pointer_pos(){
+    }else if note.is_none() && rename.is_none() && (r.clicked()||r.dragged()) && let Some(q)=r.interact_pointer_pos(){
         if timed && q.x>=split{*frame=at(q.x);}
         if q.y>=top{
             let i=((q.y-top+offset.y)/row) as usize;
             if let Some(l)=s.layers.get_mut(i){
                 *active=i;
-                if r.clicked() && q.x<split && q.x>=split-26.{l.locked=!l.locked;}
+                if r.clicked() && let Some(t)=motion.as_deref_mut() && t.expanded.get(i).is_some_and(Option::is_some) && q.x<rect.left()+24.+12.*t.depth.get(i).copied().unwrap_or(0) as f32 {t.toggle=Some(i);}
+                else if r.clicked() && q.x<split && q.x>=split-26.{l.locked=!l.locked;}
                 else if r.clicked() && q.x<split && q.x>=split-52.{l.visible=!l.visible;}
             }
         }
@@ -429,8 +476,13 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             if response.secondary_clicked(){l.header_color=None;}
             response.on_hover_text("Layer colour · Right click to reset");
         }
-        icons::draw(&rows,Rect::from_center_size(pos2(rect.left()+13.,y),vec2(15.,15.)),"anicraft-layer",T.text);
+        let indent=motion.as_ref().and_then(|t|t.depth.get(i)).copied().unwrap_or(0) as f32*12.;
+        let icon=match motion.as_ref().and_then(|t|t.expanded.get(i)).copied().flatten(){
+            Some(true)=>"chevron-down",Some(false)=>"chevron-right",None=>"anicraft-layer"
+        };
+        icons::draw(&rows,Rect::from_center_size(pos2(rect.left()+13.+indent,y),vec2(15.,15.)),icon,T.text);
         for (dx,name) in [(39.,if l.visible{"eye"}else{"eye-off"}),(13.,if l.locked{"lock"}else{"lock-open"})]{
+            if dx==39. && motion.as_ref().is_some_and(|t|t.derived.get(i)==Some(&true)){continue}
             icons::draw(&rows,Rect::from_center_size(pos2(split-dx,y),vec2(16.,16.)),name,T.text);
         }
         if let Some((index, draft))=rename.as_mut().filter(|(index,_)|*index==i){
@@ -445,9 +497,18 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
                 rename=None;
             }
         }else{
-            rows.with_clip_rect(rows.clip_rect().intersect(Rect::from_min_max(rect.min,pos2(split-78.,rect.bottom())))).text(pos2(rect.left()+26.,y),egui::Align2::LEFT_CENTER,&l.name,egui::FontId::proportional(13.),T.text);
+            rows.with_clip_rect(rows.clip_rect().intersect(Rect::from_min_max(rect.min,pos2(split-78.,rect.bottom())))).text(pos2(rect.left()+26.+indent,y),egui::Align2::LEFT_CENTER,&l.name,egui::FontId::proportional(13.),T.text);
         }
         if timed{
+            if let Some(t)=motion.as_ref(){
+                if let Some(times)=t.times.get(i){
+                    let fill=if !l.visible{T.span_empty}else if times.is_empty(){T.span}else{T.tween_motion};
+                    tracks.rect_filled(Rect::from_min_max(pos2(x(1)-cell/2.,y-11.),pos2(x(count)+cell/2.,y+11.)),0.,fill);
+                    for f in lo..=hi{tracks.vline(x(f)-cell/2.,y-11. ..=y+11.,Stroke::new(1.,C::from_black_alpha(45)));}
+                    for &f in times.range(lo..=hi){tracks.circle_filled(pos2(x(f),y),(cell*0.38).min(4.),if l.visible{T.ink}else{T.text});}
+                }
+                continue;
+            }
             let start=l.keys.range(..=lo).next_back().map_or(lo,|(&f,_)|f);
             let mut keys=l.keys.range(start..).peekable();
             while let Some((&f,k))=keys.next(){
@@ -488,7 +549,7 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     ui.data_mut(|d|{if let Some(value)=rename{d.insert_temp(rename_key,value);}else{d.remove::<(usize,String)>(rename_key);}});
 }
 
-fn layer_header(tint:Option<[u8;3]>,active:bool)->C{
+pub fn layer_header(tint:Option<[u8;3]>,active:bool)->C{
     let base=if active{T.accent_dim}else{T.panel};
     tint.map_or(base,|tint|{
         let mix=|a:u8,b:u8|(0.7*a as f32+0.3*b as f32).round() as u8;

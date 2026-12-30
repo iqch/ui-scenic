@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R17'
-$commitMessage = 'UI-R17: Restore layer colors and motion persistence'
+$revision = 'UI-R18'
+$commitMessage = 'UI-R18: Expose standard timeline for motion channels'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
