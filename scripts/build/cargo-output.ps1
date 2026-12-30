@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R9'
-$commitMessage = 'UI-R9: Publish keyframe SVG asset'
+$revision = 'UI-R10'
+$commitMessage = 'UI-R10: Toggle playback with Space'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

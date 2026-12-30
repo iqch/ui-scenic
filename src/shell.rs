@@ -169,7 +169,12 @@ impl<D:Clone> Workspace<D>{
                 let mut prev=t.frame;
                 if icons::button(ui,"chevrons-left","First frame",false){t.frame=1;}
                 if icons::button(ui,"chevron-left","Previous frame",false){t.frame=t.frame.saturating_sub(1).max(1);}
-                if icons::button(ui,if t.clock.is_some(){"pause"}else{"play"},"Play / Pause",false){
+                let graph_focused=t.motion && ui.data(|d|d.get_temp::<egui::Id>(egui::Id::unique("scenic_graph_focus"))).is_some_and(|id|ui.memory(|m|m.has_focus(id)));
+                let space=ui.is_enabled() && (graph_focused || !ui.ctx().egui_wants_keyboard_input()) && ui.input_mut(|i|{
+                    let pressed=i.events.iter().any(|e|matches!(e,egui::Event::Key{key:egui::Key::Space,pressed:true,repeat:false,modifiers,..} if *modifiers==egui::Modifiers::NONE));
+                    pressed && i.consume_key(egui::Modifiers::NONE,egui::Key::Space)
+                });
+                if icons::button(ui,if t.clock.is_some(){"pause"}else{"play"},"Play / Pause (Space)",false)||space{
                     if t.clock.is_some(){t.clock=None;}else{
                         if t.frame==scene.frames{t.frame=1;}
                         prev=t.frame;t.clock=Some((Instant::now(),t.frame));ui.ctx().request_repaint();

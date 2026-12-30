@@ -1,4 +1,4 @@
-# ui-scenic · UI-R9
+# ui-scenic · UI-R10
 
 Общий каркас Any Crafts для egui 0.37. Пакет ui-scenic, импорт ui_scenic. Зависимость потребителя в Cargo.toml
 
@@ -46,3 +46,5 @@ Workspace::motion_editor включает второй режим нижней �
 Для ключей без кривой uiMotion опускается. При чтении допустимо значение null. Workspace::active_index и activate позволяют приложению синхронизировать состояние редактора с вкладками.
 
 UI-R8: scene and transport share one row; SVG keyframe controls (F6 / Shift+F6). Layer header tint follows MotionCraft's 70/30 blend with active/inactive base. Optional `uiLayerColor` int3 persists in Scenic; reset removes the property. Default is neutral, as in MotionCraft. Colour is editable in Properties.
+
+Space — запуск/остановка воспроизведения активного документа (Timeline и Motion Editor), кроме ввода текста и чисел.
