@@ -25,6 +25,7 @@ fn read_key<D: ScenicData>(p: &Prim) -> Result<Key<D>> { Ok(Key { data:D::read_d
 fn write_key<D: ScenicData>(k: &Key<D>, p: &mut Prim) -> Result<()> { k.data.write_data(p)?; set(p,"uiTween","bool",atom(k.tween)); if let Some(curve)=k.motion {put_json(p,"uiMotion",&curve)?;}else{p.properties.remove("uiMotion");} put_json(p,"uiMotionChannels",&k.motion_channels) }
 impl<D: ScenicData> Document<D> {
     pub fn from_scenic(source: scenic::Document) -> Result<Self> {
+        source.validate_names()?;
         let root = source.roots.iter().find(|p|p.kind=="Document" && p.specifier=="def").ok_or_else(||error("missing Document"))?;
         let mut scenes=Vec::new();
         for s in root.children.iter().filter(|p|p.kind=="Scene" && p.specifier=="def") {
@@ -46,10 +47,12 @@ impl<D: ScenicData> Document<D> {
             if let Some(v)=get(s,"fps") { let rate=match v {Value::Atom(a)=>a.parse::<f64>().ok(),_=>None}; if rate!=fps.map(f64::from) || rate.is_none(){return Err(error("different or fractional scene FPS is not supported by this editor"));} }
         }
         if get(root,"fps").is_some() && fps.is_none(){return Err(error("invalid or fractional document FPS"));}
+        validate_editor_names(&scenes)?;
         Ok(Self {title:name(root),size,fps,scenes,scenic_source:Some(source)})
     }
     pub fn parse_scenic(text: &str) -> Result<Self> { Self::from_scenic(scenic::parse(text)?) }
     pub fn to_scenic(&self) -> Result<scenic::Document> {
+        validate_editor_names(&self.scenes)?;
         let mut out=self.scenic_source.clone().unwrap_or_default();
         let index=out.roots.iter().position(|p|p.kind=="Document"&&p.specifier=="def");
         let mut root=index.map(|i|out.roots[i].clone()).unwrap_or_else(||fresh("Document","Document"));
@@ -75,9 +78,19 @@ impl<D: ScenicData> Document<D> {
             }
             root.children.push(p);
         }
-        if let Some(i)=index {out.roots[i]=root;}else{out.roots.push(root);} Ok(out)
+        if let Some(i)=index {out.roots[i]=root;}else{out.roots.push(root);} out.validate_names()?; Ok(out)
     }
     pub fn write_scenic(&self) -> Result<String> { Ok(scenic::write(&self.to_scenic()?)) }
     /// Refresh the retained source after saving, so newly allocated paths stay stable.
     pub fn commit_scenic(&mut self) -> Result<String> { let source=self.to_scenic()?;let text=scenic::write(&source);*self=Self::from_scenic(source)?;Ok(text) }
+}
+
+fn validate_editor_names<D>(scenes:&[Scene<D>])->Result<()> {
+    let mut names=std::collections::HashSet::new();
+    for s in scenes {
+        if !scenic::is_identifier(&s.name)||!names.insert(&s.name){return Err(error("Invalid or duplicate scene name"));}
+        let mut layers=std::collections::HashSet::new();
+        for l in &s.layers {if !scenic::is_identifier(&l.name)||!layers.insert(&l.name){return Err(error("Invalid or duplicate layer name"));}}
+    }
+    Ok(())
 }

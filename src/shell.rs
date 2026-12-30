@@ -104,7 +104,7 @@ impl<D:Clone> Workspace<D>{
         if switched {ui.ctx().request_repaint();return}
         let Some(t)=self.tabs.get_mut(self.active) else{return};
         let doc=&mut t.document;
-        if doc.scenes.is_empty(){doc.scenes.push(Scene::new("Scene 1",host.new_layer()));}
+        if doc.scenes.is_empty(){doc.scenes.push(Scene::new("Scene_1",host.new_layer()));}
         t.scene=t.scene.min(doc.scenes.len()-1);
         let old=t.scene;
         let tools=&self.tools;
@@ -155,7 +155,8 @@ impl<D:Clone> Workspace<D>{
             });
             if ui.button("+ Scene").clicked(){
                 t.scene=doc.scenes.len();
-                doc.scenes.push(Scene::new(format!("Scene {}",t.scene+1),host.new_layer()));
+                let name=scenic::unique_name("Scene_1",|n|doc.scenes.iter().any(|s|s.name==n));
+                doc.scenes.push(Scene::new(name,host.new_layer()));
             }
             if ui.add_enabled(doc.scenes.len()>1,egui::Button::new("− Scene")).clicked(){
                 doc.scenes.remove(t.scene);t.scene=t.scene.saturating_sub(1);t.layer=0;t.frame=1;t.clock=None;
@@ -163,7 +164,7 @@ impl<D:Clone> Workspace<D>{
 
             if old!=t.scene{t.layer=0;t.frame=1;t.clock=None;}
             let scene=&mut doc.scenes[t.scene];
-            if scene.layers.is_empty(){scene.layers.push(Layer::new("Layer 1",host.new_layer()));}
+            if scene.layers.is_empty(){scene.layers.push(Layer::new("Layer_1",host.new_layer()));}
             t.layer=t.layer.min(scene.layers.len()-1);
             scene.frames=scene.frames.max(1);
             ui.separator();
@@ -201,8 +202,9 @@ impl<D:Clone> Workspace<D>{
             }
             ui.separator();ui.label(&scene.layers[t.layer].name);
         }));
+        let scene_names:Vec<_>=doc.scenes.iter().enumerate().filter(|(i,_)|*i!=t.scene).map(|(_,s)|s.name.clone()).collect();
         let scene=&mut doc.scenes[t.scene];
-        if scene.layers.is_empty(){scene.layers.push(Layer::new("Layer 1",host.new_layer()));}
+        if scene.layers.is_empty(){scene.layers.push(Layer::new("Layer_1",host.new_layer()));}
         t.layer=t.layer.min(scene.layers.len()-1);
         scene.frames=scene.frames.max(1);
         let fps=doc.fps.map(|v|v.max(1));
@@ -224,7 +226,7 @@ impl<D:Clone> Workspace<D>{
             egui::ScrollArea::vertical().show(ui,|ui|{
                 ui.push_id((t.id,t.scene,t.layer),|ui|{
                     theme::section(ui,"document",theme::Section::Rule,"Document",None,|ui|{
-                        theme::row(ui,"Scene",|ui|{ui.text_edit_singleline(&mut scene.name);});
+                        theme::row(ui,"Scene",|ui|{identifier_edit(ui,&mut scene.name,&scene_names);});
                         theme::row(ui,"Size",|ui|{for (v,label) in doc.size.iter_mut().zip(["W ","H "]){ui.add(egui::DragValue::new(v).prefix(label).range(1..=100000));}});
                         if let Some(rate)=&mut doc.fps{
                             theme::row(ui,"FPS",|ui|{if ui.add(egui::DragValue::new(rate).range(1..=240)).changed(){t.clock=None;}});
@@ -233,10 +235,11 @@ impl<D:Clone> Workspace<D>{
                             t.frame=t.frame.min(scene.frames);
                         }
                     });
+                    let layer_names:Vec<_>=scene.layers.iter().enumerate().filter(|(i,_)|*i!=t.layer).map(|(_,l)|l.name.clone()).collect();
                     let layer=&mut scene.layers[t.layer];
                     let title=layer.name.clone();
                     theme::section(ui,"layer",theme::Section::Rule,&title,None,|ui|{
-                        theme::row(ui,"Name",|ui|{ui.text_edit_singleline(&mut layer.name);});
+                        theme::row(ui,"Name",|ui|{identifier_edit(ui,&mut layer.name,&layer_names);});
                         theme::row(ui,"Layer colour",|ui|{
                             let mut tint=layer.header_color.unwrap_or([128,128,128]);
                             if ui.color_edit_button_srgb(&mut tint).changed(){layer.header_color=Some(tint);}
@@ -262,7 +265,7 @@ impl<D:Clone> Workspace<D>{
                 let mut footer=pane(ui,"footer",Rect::from_min_max(pos2(rect.left(),bottom),rect.max));
                 footer.horizontal(|ui|{
                     if icons::button(ui,"plus","New layer",false){
-                        t.layer=scene.layers.len();scene.layers.push(Layer::new(format!("Layer {}",t.layer+1),host.new_layer()));
+                        t.layer=scene.layers.len();let name=scenic::unique_name("Layer_1",|n|scene.layers.iter().any(|l|l.name==n));scene.layers.push(Layer::new(name,host.new_layer()));
                     }
                     if icons::button(ui,"trash","Delete layer",false)&&scene.layers.len()>1&&!scene.layers[t.layer].locked{
                         scene.layers.remove(t.layer);t.layer=t.layer.min(scene.layers.len()-1);
@@ -408,6 +411,7 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     p.text(rect.left_top()+vec2(5.,12.),egui::Align2::LEFT_CENTER,"Layers",egui::FontId::proportional(13.),T.text);
     let rows=p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(rect.left(),top),rect.max)));
     let tracks=rows.with_clip_rect(rows.clip_rect().intersect(Rect::from_min_max(pos2(split,top),rect.max)));
+    let names:Vec<_>=s.layers.iter().map(|l|l.name.clone()).collect();
     for (i,l) in s.layers.iter_mut().enumerate(){
         let y=top+(i as f32+0.5)*row-offset.y;
         if y<top-14.{continue}if y>rect.bottom()+14.{break}
@@ -436,7 +440,7 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             let cancel=ui.input(|input|input.key_pressed(egui::Key::Escape));
             let accept=ui.input(|input|input.key_pressed(egui::Key::Enter));
             if cancel || accept || (!begin_rename && response.lost_focus()){
-                if !cancel && !draft.trim().is_empty(){l.name=draft.trim().to_owned();}
+                if !cancel && scenic::is_identifier(draft) && !names.iter().enumerate().any(|(j,n)|j!=i && n==draft){l.name=draft.clone();}
                 response.surrender_focus();
                 rename=None;
             }
@@ -490,4 +494,15 @@ fn layer_header(tint:Option<[u8;3]>,active:bool)->C{
         let mix=|a:u8,b:u8|(0.7*a as f32+0.3*b as f32).round() as u8;
         C::from_rgb(mix(base.r(),tint[0]),mix(base.g(),tint[1]),mix(base.b(),tint[2]))
     })
+}
+
+/// Edit a name without committing invalid intermediate input.
+pub fn identifier_edit(ui:&mut Ui,name:&mut String,others:&[String]) {
+    let id=ui.next_auto_id().with("identifier_draft");
+    let mut draft=ui.data(|d|d.get_temp::<String>(id)).unwrap_or_else(||name.clone());
+    let response=ui.text_edit_singleline(&mut draft);
+    let valid=scenic::is_identifier(&draft)&&!others.contains(&draft);
+    if response.has_focus(){ui.data_mut(|d|d.insert_temp(id,draft.clone()));}
+    if response.lost_focus(){if valid && !ui.input(|i|i.key_pressed(egui::Key::Escape)){*name=draft;}ui.data_mut(|d|d.remove::<String>(id));}
+    if !valid{response.on_hover_text("Expected a unique ASCII identifier");}
 }

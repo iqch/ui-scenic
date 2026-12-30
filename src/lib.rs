@@ -84,10 +84,10 @@ impl<D> Layer<D>{
     }
 }
 impl<D> Scene<D>{
-    pub fn new(name:impl Into<String>,data:D)->Self{Self{name:name.into(),frames:120,layers:vec![Layer::new("Layer 1",data)],scenic_source:None}}
+    pub fn new(name:impl Into<String>,data:D)->Self{Self{name:name.into(),frames:120,layers:vec![Layer::new("Layer_1",data)],scenic_source:None}}
 }
 impl<D> Document<D>{
     pub fn new(title:impl Into<String>,size:[u32;2],fps:Option<u32>,data:D)->Self{
-        Self{title:title.into(),size,fps,scenes:vec![Scene::new("Scene 1",data)],scenic_source:None}
+        Self{title:title.into(),size,fps,scenes:vec![Scene::new("Scene_1",data)],scenic_source:None}
     }
 }

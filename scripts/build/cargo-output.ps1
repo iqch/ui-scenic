@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R15'
-$commitMessage = 'UI-R15: Inline layer rename'
+$revision = 'UI-R17'
+$commitMessage = 'UI-R17: Restore layer colors and motion persistence'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

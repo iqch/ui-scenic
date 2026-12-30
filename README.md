@@ -55,4 +55,8 @@ Timeline: щелчок по образцу цвета открывает ком�
 
 UI-R14: drag layer names to reorder; the dock tab strip follows the selected layer header colour. Frame boundaries and key markers are drawn in separate passes.
 
-UI-R15: double-click a layer name to edit it in place; Enter or focus loss commits, Escape cancels.
+UI-R16: double-click a layer name to edit it in place; Enter or focus loss commits, Escape cancels.
+
+Names: ASCII identifiers, unique among siblings. Invalid names are rejected. Stable internal prim paths are retained by the editor.
+
+UI-R17: restored layer color and optional motion persistence; requires published SC-R2.
