@@ -62,9 +62,51 @@ fn solve_monotonic(x: f64, p: [f64; 4]) -> f64 {
 }
 
 /// Independent scalar animation, in scene frames and native channel units.
+/// Positive finite time in frames. The integer ceiling is only for legacy
+/// timeline extent queries, never for evaluation or key identity.
+#[derive(Clone,Copy,Debug,PartialEq,PartialOrd)]
+pub struct Time(f32,u32);
+impl Time {
+    pub fn new(t:f32)->Self {
+        assert!(t.is_finite() && t>=1.);
+        Self(t,t.ceil() as u32)
+    }
+    pub fn get(self)->f32{self.0}
+    pub fn frame(self)->u32{self.0.round() as u32}
+}
+impl Eq for Time {}
+impl Ord for Time {fn cmp(&self,o:&Self)->std::cmp::Ordering{self.0.total_cmp(&o.0)}}
+impl From<u32> for Time {fn from(t:u32)->Self{Self::new(t.max(1) as f32)}}
+impl Serialize for Time{
+    fn serialize<S:serde::Serializer>(&self,s:S)->Result<S::Ok,S::Error>{s.collect_str(&self.0)}
+}
+impl<'de> Deserialize<'de> for Time {
+    fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{
+        let t=String::deserialize(d)?.parse::<f32>().map_err(serde::de::Error::custom)?;
+        if !t.is_finite() || t<1. {return Err(serde::de::Error::custom("Invalid key time"))}
+        Ok(Self::new(t))
+    }
+}
+#[derive(Clone,Debug,Default,PartialEq,Serialize,Deserialize)]
+#[serde(transparent)]
+pub struct KeyMap(std::collections::BTreeMap<Time,ScalarKey>);
+impl std::ops::Deref for KeyMap {
+    type Target=std::collections::BTreeMap<Time,ScalarKey>;
+    fn deref(&self)->&Self::Target{&self.0}
+}
+impl std::ops::DerefMut for KeyMap{fn deref_mut(&mut self)->&mut Self::Target{&mut self.0}}
+impl FromIterator<(Time,ScalarKey)> for KeyMap{
+    fn from_iter<I:IntoIterator<Item=(Time,ScalarKey)>>(i:I)->Self{Self(i.into_iter().collect())}
+}
+impl KeyMap {
+    pub fn keys(&self)->impl DoubleEndedIterator<Item=&u32>{self.0.keys().map(|t|&t.1)}
+    pub fn times(&self)->impl DoubleEndedIterator<Item=&Time>{self.0.keys()}
+    pub fn entry(&mut self,t:impl Into<Time>)->std::collections::btree_map::Entry<'_,Time,ScalarKey>{self.0.entry(t.into())}
+    pub fn insert(&mut self,t:impl Into<Time>,k:ScalarKey)->Option<ScalarKey>{self.0.insert(t.into(),k)}
+}
 #[derive(Clone,Debug,Default,PartialEq,Serialize,Deserialize)]
 pub struct ScalarCurve {
-    pub keys:std::collections::BTreeMap<u32,ScalarKey>,
+    pub keys:KeyMap,
     #[serde(default)] pub discrete:bool,
     #[serde(default)] pub pre:PostExtrapolation,
     #[serde(default)] pub post:PostExtrapolation,
@@ -81,22 +123,25 @@ pub struct ScalarKey {
 pub enum Interpolation {Hold,#[default] Linear,Bezier}
 impl ScalarKey {pub fn new(value:f32)->Self {Self{value,interpolation:Interpolation::Linear,incoming:[-1.,0.],outgoing:[1.,0.]}}}
 impl ScalarCurve {
-    pub fn sample(&self,frame:u32)->Option<f32> {
+    pub fn sample(&self,frame:u32)->Option<f32> {self.sample_at(frame as f32)}
+    pub fn sample_at(&self,t:f32)->Option<f32> {
+        if !t.is_finite(){return None}
+        let frame=Time::new(t.max(1.));
         let (&first,initial)=self.keys.first_key_value()?;
         if frame<=first {
             let slope=if !self.discrete && self.pre==PostExtrapolation::Slope {
                 self.keys.iter().nth(1).map_or(0.,|(&next,b)|match initial.interpolation {
                     Interpolation::Hold=>0.,
-                    Interpolation::Linear=>(b.value-initial.value)/(next-first) as f32,
+                    Interpolation::Linear=>(b.value-initial.value)/(next.get()-first.get()),
                     Interpolation::Bezier=>if initial.outgoing[0].abs()>1e-6 {initial.outgoing[1]/initial.outgoing[0]}else{0.}
                 })
             }else{0.};
-            return Some(initial.value-(first-frame) as f32*if slope.is_finite(){slope}else{0.})
+            return Some(initial.value-(first.get()-frame.get())*if slope.is_finite(){slope}else{0.})
         }
         let (&start,a)=self.keys.range(..=frame).next_back()?;
         if frame==start{return Some(a.value);}
         if let Some((&end,b))=self.keys.range((std::ops::Bound::Excluded(start),std::ops::Bound::Unbounded)).next(){
-            let dt=(end-start) as f32;let x=(frame-start) as f32;
+            let dt=end.get()-start.get();let x=frame.get()-start.get();
             return Some(match if self.discrete {Interpolation::Hold}else{a.interpolation} {
                 Interpolation::Hold=>a.value,
                 Interpolation::Linear=>a.value+(b.value-a.value)*x/dt,
@@ -108,10 +153,10 @@ impl ScalarCurve {
         }
         let slope=if !self.discrete && self.post==PostExtrapolation::Slope {
             self.keys.range(..start).next_back().map_or(0.,|(&prev,p)|match p.interpolation {
-                Interpolation::Hold=>0.,Interpolation::Linear=>(a.value-p.value)/(start-prev) as f32,
+                Interpolation::Hold=>0.,Interpolation::Linear=>(a.value-p.value)/(start.get()-prev.get()),
                 Interpolation::Bezier=>if a.incoming[0].abs()>1e-6 {a.incoming[1]/a.incoming[0]}else{0.}
             })
         }else{0.};
-        Some(a.value+(frame-start) as f32*if slope.is_finite(){slope}else{0.})
+        Some(a.value+(frame.get()-start.get())*if slope.is_finite(){slope}else{0.})
     }
 }
