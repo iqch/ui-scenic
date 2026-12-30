@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R21'
-$commitMessage = 'UI-R21: Remove unused graph cell calculation'
+$revision = 'UI-R22'
+$commitMessage = 'UI-R22: Edit graph keys and active curve extrapolation'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

@@ -13,35 +13,27 @@ pub fn mode(ui:&mut Ui,tween:&mut bool,motion:&mut Option<MotionCurve>){
     if mode!=old {*tween=mode!=0;*motion=if mode==2{Some(MotionCurve::default())}else{None};}
 }
 pub fn show<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32){
-    editor(ui,layer,frame,frames,None);
+    editor(ui,layer,frame,frames,None,None);
 }
 
 pub type ChannelChoices=std::collections::BTreeMap<String,Vec<(u64,String)>>;
 
 /// Use the same graph and property list, with keys authored by value changes.
 pub fn show_channels<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:&ChannelChoices){
-    editor(ui,layer,frame,frames,Some(choices));
+    editor(ui,layer,frame,frames,Some(choices),None);
 }
 
-fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Option<&ChannelChoices>){
-        let changes_only=choices.is_some();
-        let f=*frame;
-        let locked=layer.locked;
-        let l=&mut layer.animation;
-        let independent_id=ui.scope_id().with("independent_mode");
-        let mut independent=changes_only || ui.data_mut(|d|d.get_temp::<bool>(independent_id)).unwrap_or(true);
-        let mut hidden=Vec::<String>::new();
-        let filter_id=ui.scope_id().with("channel_filter");
-        let mut values=Vec::<(String,f32)>::new();
-        ui.horizontal(|ui|{
-            if !changes_only {ui.selectable_value(&mut independent,true,"Channels");
-            ui.selectable_value(&mut independent,false,"Span easing");}
-            ui.separator();ui.strong(&layer.name);ui.label(format!("Frame {f}"));
-        if independent {
+pub fn show_filtered_channels<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:&ChannelChoices,id:egui::Id){
+    editor(ui,layer,frame,frames,Some(choices),Some(id));
+}
+fn catalog(l:&Animation,f:u32)->Vec<(String,f32)>{
             let mut catalog=l.defaults.clone();
             for (name,c) in &l.scalar_channels {catalog.entry(name.clone()).or_insert_with(||c.sample(f).unwrap_or(0.));}
-            values=catalog.into_iter().collect();
-            hidden=ui.data(|d|d.get_temp::<Vec<String>>(filter_id)).unwrap_or_default();
+            catalog.into_iter().collect()
+}
+pub fn channel_menu(ui:&mut Ui,filter_id:egui::Id,l:&Animation,f:u32){
+            let values=catalog(l,f);
+            let mut hidden=ui.data(|d|d.get_temp::<Vec<String>>(filter_id)).unwrap_or_default();
             let mut query=ui.data(|d|d.get_temp::<String>(filter_id.with("query"))).unwrap_or_default();
             let count=values.iter().filter(|(n,_)|!hidden.contains(n)).count();
             ui.menu_button(format!("Channels {}/{}",count,values.len()),|ui|{
@@ -62,8 +54,23 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
                 });
             });
             ui.data_mut(|d|{d.insert_temp(filter_id,hidden.clone());d.insert_temp(filter_id.with("query"),query);});
-        }
-        });
+}
+fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Option<&ChannelChoices>,external:Option<egui::Id>){
+        let changes_only=choices.is_some();
+        let f=*frame;
+        let locked=layer.locked;
+        let l=&mut layer.animation;
+        let independent_id=ui.scope_id().with("independent_mode");
+        let mut independent=changes_only || ui.data_mut(|d|d.get_temp::<bool>(independent_id)).unwrap_or(true);
+        let filter_id=external.unwrap_or_else(||ui.scope_id().with("channel_filter"));
+        if external.is_none(){ui.horizontal(|ui|{
+            if !changes_only {ui.selectable_value(&mut independent,true,"Channels");
+            ui.selectable_value(&mut independent,false,"Span easing");}
+            ui.separator();ui.strong(&layer.name);
+            if independent {channel_menu(ui,filter_id,l,f);}
+        });}
+        let hidden=ui.data(|d|d.get_temp::<Vec<String>>(filter_id)).unwrap_or_default();
+        let values=catalog(l,f);
         if !changes_only {ui.data_mut(|d|d.insert_temp(independent_id,independent));}
         if independent {
             let values:Vec<_>=values.into_iter().filter(|(n,_)|!hidden.contains(n)).collect();
@@ -73,6 +80,9 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
             edits.retain(|n|values.iter().any(|(a,_)|a==n));
             let mut selected=ui.data_mut(|d|d.get_temp::<String>(id)).unwrap_or_default();
             if !values.iter().any(|(k,_)|*k==selected){selected=values.first().map(|(k,_)|k.clone()).unwrap_or_default();}
+            let isolate=id.with("isolate");
+            let mut saved=ui.data(|d|d.get_temp::<(String,EditSet)>(isolate));
+            if saved.as_ref().is_some_and(|(n,_)|!edits.contains(n)){saved=None;}
             // AC dock layout: property list at left, graph at right, fixed header.
             let body=ui.available_rect_before_wrap();
             let list_w=310.0_f32.min(body.width()*0.45);
@@ -81,8 +91,8 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
             {let mut child=ui.new_child(egui::UiBuilder::new().id_salt("channel_list_pane").max_rect(left));let ui=&mut child;
                 ui.set_clip_rect(left.intersect(ui.clip_rect()));
                 ui.horizontal(|ui|{ui.strong("Edit");
-                    if ui.small_button("All").clicked(){edits.extend(values.iter().map(|v|v.0.clone()));}
-                    if ui.small_button("None").clicked(){edits.clear();}
+                    if ui.small_button("All").clicked(){saved=None;edits.extend(values.iter().map(|v|v.0.clone()));}
+                    if ui.small_button("None").clicked(){saved=None;edits.clear();}
                     ui.label(format!("{} / {}",edits.len(),values.len()));});
                 ui.separator();
                 egui::ScrollArea::vertical().id_salt("channel_list").max_height(ui.available_height().max(0.)).show(ui,|ui|{
@@ -91,8 +101,23 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
                         let keyed=l.scalar_channels.get(name).is_some_and(|c|c.keys.contains_key(&Time::from(f)));
                         let mut value=l.scalar_channels.get(name).and_then(|c|c.sample(f)).unwrap_or(*base);
                         let mut edit=edits.contains(name);
-                        if ui.checkbox(&mut edit,"").on_hover_text("Edit this curve").changed(){
-                            if edit{edits.insert(name.clone());selected=name.clone();}else{edits.remove(name);}
+                        if ui.checkbox(&mut edit,"").on_hover_text("Edit this curve. Ctrl-click to isolate or restore").changed(){
+                            if ui.input(|i|i.modifiers.ctrl){
+                                let restore=saved.as_ref().is_some_and(|(n,_)|n==name);
+                                let previous=saved.take().map_or_else(||edits.clone(),|(_,set)|set);
+                                if restore{
+                                    edits=previous;edits.retain(|n|values.iter().any(|v|&v.0==n));
+                                }else{
+                                    saved=Some((name.clone(),previous));
+                                    edits.clear();edits.insert(name.clone());
+                                }
+                                edit=edits.contains(name);
+                            }else{
+                                saved=None;
+                                if edit{edits.insert(name.clone());}else{edits.remove(name);}
+                            }
+                            if edit{selected=name.clone();}
+                            ui.data_mut(|d|d.remove::<Picks>(id.with("keys")));
                         }
                         let rgb=curve_color(name,&palette).to_srgba_unmultiplied();
                         let mut tint=[rgb[0],rgb[1],rgb[2]];
@@ -106,7 +131,7 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
                         if active || label.hovered(){paint.rect_filled(box_rect,2.,if active{T.active}else{T.hover});}
                         paint.circle_filled(box_rect.left_center()+vec2(6.,0.),3.,color);
                         paint.text(box_rect.left_center()+vec2(15.,0.),egui::Align2::LEFT_CENTER,channel_label(name),egui::FontId::proportional(12.),if keyed{ACCENT}else{T.text});
-                        if label.clicked(){selected=name.clone();ui.data_mut(|d|d.remove::<Picks>(id.with("keys")));}
+                        if label.clicked(){if !edit{saved=None;edits.insert(name.clone());}selected=name.clone();ui.data_mut(|d|d.remove::<Picks>(id.with("keys")));}
                         label.on_hover_text(channel_label(name));
                         let discrete=l.scalar_channels.get(name).is_some_and(|c|c.discrete);
                         ui.add_enabled_ui(!locked && edit,|ui|{
@@ -126,6 +151,11 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
             let mut child=ui.new_child(egui::UiBuilder::new().id_salt(id).max_rect(right));
             child.set_clip_rect(right.intersect(ui.clip_rect()));
             ui.data_mut(|d|{d.insert_temp(id.with("edits"),edits.clone());d.insert_temp(id.with("colors"),palette.clone());});
+            if !edits.contains(&selected) && let Some(n)=edits.first(){selected=n.clone();}
+            let isolated=saved.is_some();
+            ui.data_mut(|d|{if let Some(state)=saved{d.insert_temp(isolate,state);}else{d.remove::<(String,EditSet)>(isolate);}});
+            let mut values=values;
+            if isolated{values.retain(|(n,_)|edits.contains(n));}
             graph(&mut child,id,l,&values,&mut selected,frame,frames,locked,choices,&edits,&palette);
             ui.data_mut(|d|d.insert_temp(id,selected));
             return;
@@ -252,24 +282,21 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     let mut drag=ui.data(|d|d.get_temp::<Drag>(id.with("drag")));
     if !ui.input(|i|i.pointer.primary_down()) && !ui.input(|i|i.pointer.any_released()){drag=None;}
     let mut linked=ui.data(|d|d.get_temp::<bool>(id.with("linked"))).unwrap_or(true);
-    let mut solo=ui.data(|d|d.get_temp::<bool>(id.with("solo"))).unwrap_or(false);
     let mut fit=false;
     let mut action=0;
     let clip_id=egui::Id::unique("scenic_motion_clipboard");
     ui.horizontal_wrapped(|ui|{
-        ui.checkbox(&mut solo,"Solo");
-        ui.checkbox(&mut linked,"Link handles");
+        ui.checkbox(&mut linked,"Link handles").on_hover_text("Match incoming and outgoing Bezier slopes. Handle lengths stay independent.");
         for (i,label) in ["Copy","Cut","Paste","Delete"].iter().enumerate(){
             if ui.add_enabled((!locked||i==0)&&(!keys.is_empty()||i==2),egui::Button::new(*label)).clicked(){action=i+1;}
         }
         fit=ui.button("Fit (A)").clicked();
         if edits.is_empty(){ui.weak("Check curves in Edit");}
     });
-    let allowed=|n:&str|edits.contains(n) && (!solo || n==selected.as_str());
+    let allowed=|n:&str|edits.contains(n);
     keys.retain(|(n,f)|allowed(n)&&l.scalar_channels.get(n).is_some_and(|c|c.keys.contains_key(f)));
     if drag.as_ref().is_some_and(|d|d.source.iter().any(|(n,_,_)|!allowed(n))){drag=None;}
-    let active=if keys.is_empty(){edits.iter().filter(|n|allowed(n)).map(|n|(n.clone(),Time::from(*frame))).collect()}else{keys.clone()};
-    let channels:std::collections::BTreeSet<_>=active.iter().map(|(n,_)|n.clone()).collect();
+    let channels:EditSet=edits.get(selected.as_str()).cloned().into_iter().collect();
     ui.add_enabled_ui(!locked,|ui|{ui.horizontal_wrapped(|ui|{
         for pre in [true,false]{
             let mode=|name:&str|l.scalar_channels.get(name).map_or(PostExtrapolation::Hold,|c|if pre{c.pre}else{c.post});
@@ -287,9 +314,32 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         ui.separator();
         let mut same=ui.data(|d|d.get_temp::<bool>(id.with("same"))).unwrap_or(false);
         if ui.checkbox(&mut same,"Same for all").changed(){ui.data_mut(|d|d.insert_temp(id.with("same"),same));}
-        let mut targets=active.clone();
+        if keys.len()==1{
+            let (name,at)=keys[0].clone();
+            if let Some(c)=l.scalar_channels.get_mut(&name) && let Some(k)=c.keys.get_mut(&at){
+                ui.label("Value");
+                let mut value=k.value;
+                            if let Some(items)=choices.and_then(|all|all.get(&name)){
+                                let label=items.iter().find(|(v,_)|*v as f32==value).map_or("Missing",|(_,label)|label.as_str());
+                                egui::ComboBox::from_id_salt("choice").width(65.).selected_text(label).show_ui(ui,|ui|{
+                                    for (v,label) in items{ui.selectable_value(&mut value,*v as f32,label.as_str());}
+                                });
+                            }else if c.discrete{let mut on=value>=0.5;if ui.checkbox(&mut on,"").changed(){value=if on{1.}else{0.};}}else{ui.add_sized([65.,20.],egui::DragValue::new(&mut value).speed(0.01).max_decimals(6));}
+                if value.is_finite(){k.value=value;}
+            }
+        }
+        if let Some(first)=keys.first().map(|(_,t)|t.get()){
+            let mut t=first;
+            if ui.add(egui::DragValue::new(&mut t).range(1.0..=frames as f32).speed(0.01).prefix("Time ").max_decimals(5)).changed() && t.is_finite(){
+                let source=snapshot(l,&keys);
+                if let Some(by)=retime(l,&mut keys,&source,t-first,0.,frames){
+                    *frame=(first+by).round().clamp(1.,frames as f32) as u32;
+                }
+            }
+        }
+    let mut targets=keys.clone();
         if same {
-            let times:std::collections::BTreeSet<_>=active.iter().map(|k|k.1).collect();
+            let times:std::collections::BTreeSet<_>=keys.iter().map(|k|k.1).collect();
             targets.clear();
             for (name,_) in values {
                 if !allowed(name){continue}
@@ -298,6 +348,10 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                 }
             }
         }
+        let mode=targets.iter().filter_map(|(n,t)|l.scalar_channels.get(n)?.keys.get(t).map(|k|k.interpolation)).next();
+        let caption=mode.filter(|m|targets.iter().all(|(n,t)|l.scalar_channels.get(n).and_then(|c|c.keys.get(t)).is_some_and(|k|k.interpolation==*m))).map_or_else(||"Interpolation".to_owned(),|m|format!("{m:?}"));
+        ui.add_enabled_ui(targets.iter().any(|(n,_)|l.scalar_channels.get(n).is_some_and(|c|!c.discrete)),|ui|{
+        egui::ComboBox::from_id_salt("interpolation").selected_text(caption).show_ui(ui,|ui|{
         for m in [Interpolation::Hold,Interpolation::Linear,Interpolation::Bezier]{
             let on=targets.iter().all(|(n,f)|l.scalar_channels.get(n).and_then(|c|c.keys.get(f)).is_some_and(|k|k.interpolation==m));
             if ui.selectable_label(on,format!("{m:?}")).clicked(){
@@ -306,6 +360,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                 }}
             }
         }
+        });});
         ui.menu_button("Ease",|ui|{
             for (label,left,right) in [("Ease in",0.,1.),("Ease out",1.,0.),("Smooth",0.,0.)]{
                 if ui.button(label).clicked(){
@@ -324,18 +379,11 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                 }
             }
         });
-        if let Some(first)=keys.first().map(|(_,t)|t.get()){
-            let mut t=first;
-            if ui.add(egui::DragValue::new(&mut t).range(1.0..=frames as f32).speed(0.01).prefix("f ").max_decimals(5)).changed() && t.is_finite(){
-                let source=snapshot(l,&keys);
-                if let Some(by)=retime(l,&mut keys,&source,t-first,0.,frames){
-                    *frame=(first+by).round().clamp(1.,frames as f32) as u32;
-                }
-            }
-        }
+
         ui.label(format!("{} keys",keys.len()));
     });});
-    let (rect,res)=ui.allocate_exact_size(ui.available_size().max(vec2(1.,1.)),Sense::click_and_drag());
+    let (rect,_)=ui.allocate_exact_size(ui.available_size().max(vec2(1.,1.)),Sense::hover());
+    let res=ui.interact(rect,id.with("graph_canvas"),Sense::click_and_drag());
     if rect.width()<120.||rect.height()<75.{return}
     let r=Rect::from_min_max(rect.min+vec2(54.,42.),rect.max-vec2(10.,8.));
     let view_id=id.with("viewport");
@@ -360,7 +408,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         if y0>y1{y0=0.;y1=1.;}
         let px=(x1-x0)*0.06;let py=((y1-y0)*0.12).max(0.1);
         stored=Some([x0-px,x1+px,y0-py,y1+py]);
-        if fit{solo=false;ui.ctx().request_repaint();}
+        if fit{ui.ctx().request_repaint();}
     }
     let mut view=stored.unwrap();
     let nav=|v:[f32;4],origin:Pos2,dx:f32,dy:f32,zx:f32,zy:f32|{
@@ -422,11 +470,10 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     // Paint references underneath the editable set, without hit testing.
     for (name,base) in values.iter().filter(|(n,_)|!edits.contains(n))
         .chain(values.iter().filter(|(n,_)|edits.contains(n))) {
-        if solo && name.as_str()!=selected.as_str(){continue}
         let primary=edits.contains(name);
         let color=curve_color(name,palette);
         let stroke=Stroke::new(if primary{2.2}else{0.85},if primary{color}else{color.gamma_multiply(0.24)});
-        let mut draw=|line:Vec<Pos2>|{
+        let mut draw=|line:Vec<Pos2>,dashed:bool|{
             if primary && let Some(q)=res.hover_pos().filter(|q|r.contains(*q)){
                 for ab in line.windows(2){
                     let v=ab[1]-ab[0];
@@ -435,10 +482,26 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                     if dist<nearest{nearest=dist;hover=Some((name,color,q));}
                 }
             }
-            gp.add(egui::Shape::line(line,stroke));
+            if dashed {
+                let a=line[0];let b=line[1];
+                let v=b-a;
+                let mut low=0_f32;let mut high=1_f32;
+                if v.y!=0. {
+                    let t=(r.top()-a.y)/v.y;let u=(r.bottom()-a.y)/v.y;
+                    low=low.max(t.min(u));high=high.min(t.max(u));
+                }
+                if low<high && v.is_finite(){
+                    let d=v.length();
+                    let mut x=low*d;
+                    while d.is_finite() && x<high*d && x+9.>x {
+                        gp.line_segment([a+v*(x/d),a+v*((x+5.).min(high*d)/d)],Stroke::new(if primary{1.}else{0.6},stroke.color));
+                        x+=9.;
+                    }
+                }
+            }else{gp.add(egui::Shape::line(line,stroke));}
         };
         let Some(c)=l.scalar_channels.get(name).filter(|c|!c.keys.is_empty()) else{
-            draw(vec![pt(start,*base),pt(end,*base)]);continue
+            draw(vec![pt(start,*base),pt(end,*base)],false);continue
         };
         let mut prev:Option<(f32,ScalarKey)>=None;
         for (&t,&k) in c.keys.iter(){
@@ -448,22 +511,32 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                     let dt=b-a;
                     let p0=pt(a,left.value);let p3=pt(b,k.value);
                     match if c.discrete{Interpolation::Hold}else{left.interpolation}{
-                        Interpolation::Hold=>draw(vec![p0,pos2(p3.x,p0.y),p3]),
-                        Interpolation::Linear=>draw(vec![p0,p3]),
+                        Interpolation::Hold=>draw(vec![p0,pos2(p3.x,p0.y),p3],false),
+                        Interpolation::Linear=>draw(vec![p0,p3],false),
                         Interpolation::Bezier=>{
                             let pts=[p0,pt(a+left.outgoing[0].clamp(0.,dt),left.value+left.outgoing[1]),
                                 pt(b+k.incoming[0].clamp(-dt,0.),k.value+k.incoming[1]),p3];
-                            draw(egui::epaint::CubicBezierShape::from_points_stroke(pts,false,C::TRANSPARENT,stroke).flatten(Some(0.3)));
+                            draw(egui::epaint::CubicBezierShape::from_points_stroke(pts,false,C::TRANSPARENT,stroke).flatten(Some(0.3)),false);
                         }
                     }
                 }
             }else if start<b{
-                draw(vec![pt(start,c.sample_at(start).unwrap_or(k.value)),pt(b,k.value)]);
+                let stop=b.min(end);
+                let slope=if !c.discrete && c.pre==PostExtrapolation::Slope {
+                    c.keys.iter().nth(1).map_or(0.,|(&next,right)|match k.interpolation{
+                        Interpolation::Linear=>(right.value-k.value)/(next.get()-b),
+                        Interpolation::Bezier if k.outgoing[0].abs()>1e-6=>k.outgoing[1]/k.outgoing[0],
+                        _=>0.,
+                    })
+                }else{0.};
+                let pre=|x:f32|pt(x,k.value+(x-b)*slope);
+                draw(vec![pre(start),pre(stop)],true);
             }
             prev=Some((b,k));
         }
         if let Some((a,last))=prev && end>a{
-            draw(vec![pt(a,last.value),pt(end,c.sample_at(end).unwrap_or(last.value))]);
+            let begin=a.max(start);
+            draw(vec![pt(begin,c.sample_at(begin).unwrap_or(last.value)),pt(end,c.sample_at(end).unwrap_or(last.value))],true);
         }
         if !primary{continue}
         for (&f,k) in c.keys.iter(){
@@ -531,7 +604,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                 for k in picked{
                     if add && res.clicked() && keys.contains(&k){keys.retain(|v|v!=&k);}else if !keys.contains(&k){keys.push(k);}
                 }
-                if kind!=3{*selected=key.0.clone();}
+                if kind!=3 || keys.len()==1{*selected=key.0.clone();}
                 *frame=key.1.frame();
             }else{
                 if kind==4{*frame=key.1.frame();}else if kind==6 && res.clicked(){keys.clear();}
@@ -609,7 +682,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         for (mut n,f,k) in clip{
             if single && choices.is_none_or(|m|m.contains_key(&n)==m.contains_key(selected.as_str())) && l.scalar_channels.get(&n).is_some_and(|c|c.discrete)==l.scalar_channels.get(selected).is_some_and(|c|c.discrete){n=selected.clone();}
             let at=Time::new(*frame as f32+(f.get()-first.get()));
-            if !edits.contains(&n) || (solo && n.as_str()!=selected.as_str()) || at.get()>frames as f32||!values.iter().any(|(a,_)|a==&n){continue}
+            if !edits.contains(&n) || at.get()>frames as f32||!values.iter().any(|(a,_)|a==&n){continue}
             if let Some(options)=choices{
                 if options.get(&n).is_some_and(|items|!items.iter().any(|(v,_)|*v as f32==k.value)){continue}
                 if l.scalar_channels.get(&n).and_then(|c|c.sample_at(at.get())).or_else(||l.defaults.get(&n).copied())==Some(k.value){continue}
@@ -619,7 +692,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         }
     }
     ui.data_mut(|d|{
-        d.insert_temp(kid,keys);d.insert_temp(id.with("linked"),linked);d.insert_temp(id.with("solo"),solo);
+        d.insert_temp(kid,keys);d.insert_temp(id.with("linked"),linked);
 
         if let Some(v)=drag{d.insert_temp(id.with("drag"),v);}else{d.remove::<Drag>(id.with("drag"));}
     });
