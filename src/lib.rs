@@ -1,5 +1,7 @@
 //! Shared scene editor widgets. Application data lives in generic layer keys.
 pub use egui;
+pub use scenic;
+pub mod scenic_io;
 use egui::{Color32 as C, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use theme::T;
 use serde::{Serialize,Deserialize};
@@ -21,12 +23,16 @@ pub struct Document<D> {
     pub size:[u32;2],
     pub fps:Option<u32>,
     pub scenes:Vec<Scene<D>>,
+    #[serde(skip)]
+    pub scenic_source:Option<scenic::Document>,
 }
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Scene<D> {
     pub name:String,
     pub frames:u32,
     pub layers:Vec<Layer<D>>,
+    #[serde(skip)]
+    pub scenic_source:Option<scenic::Prim>,
 }
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Layer<D> {
@@ -35,6 +41,8 @@ pub struct Layer<D> {
     pub locked:bool,
     pub keys:BTreeMap<u32,Key<D>>,
     pub animation:Animation,
+    #[serde(skip)]
+    pub scenic_source:Option<scenic::Prim>,
 }
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Key<D> {
@@ -62,7 +70,7 @@ impl<D> Key<D>{
 }
 impl<D> Layer<D>{
     pub fn new(name:impl Into<String>,data:D)->Self{
-        Self{name:name.into(),visible:true,locked:false,keys:BTreeMap::from([(1,Key::new(data))]),animation:Animation::default()}
+        Self{name:name.into(),visible:true,locked:false,keys:BTreeMap::from([(1,Key::new(data))]),animation:Animation::default(),scenic_source:None}
     }
     pub fn held(&self,f:u32)->Option<&Key<D>>{self.keys.range(..=f).next_back().map(|(_,k)|k)}
     pub fn span(&self,f:u32,channel:&str)->Option<(&D,&D,f32)>{
@@ -74,10 +82,10 @@ impl<D> Layer<D>{
     }
 }
 impl<D> Scene<D>{
-    pub fn new(name:impl Into<String>,data:D)->Self{Self{name:name.into(),frames:120,layers:vec![Layer::new("Layer 1",data)]}}
+    pub fn new(name:impl Into<String>,data:D)->Self{Self{name:name.into(),frames:120,layers:vec![Layer::new("Layer 1",data)],scenic_source:None}}
 }
 impl<D> Document<D>{
     pub fn new(title:impl Into<String>,size:[u32;2],fps:Option<u32>,data:D)->Self{
-        Self{title:title.into(),size,fps,scenes:vec![Scene::new("Scene 1",data)]}
+        Self{title:title.into(),size,fps,scenes:vec![Scene::new("Scene 1",data)],scenic_source:None}
     }
 }

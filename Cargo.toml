@@ -6,6 +6,8 @@ license = "MIT"
 repository = "https://github.com/iqch/ui-scenic"
 
 [dependencies]
+scenic = { git = "https://github.com/iqch/scenic" }
+serde_json = "1"
 egui = "=0.37.0"
 egui_extras = { version = "=0.37.0", default-features = false, features = ["svg"] }
 serde = { version = "1", features = ["derive"] }

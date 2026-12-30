@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R3'
-$commitMessage = 'UI-R3: Fix icon cache identifier initialization'
+$revision = 'UI-R4'
+$commitMessage = 'UI-R4: Connect Scenic document format'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
@@ -29,6 +29,7 @@ $revisionFiles = @(
     'scripts/build/check.cmd'
     'src/icons.rs'
     'src/lib.rs'
+    'src/scenic_io.rs'
     'src/motion.rs'
     'src/motion_editor.rs'
     'src/numeric_drag.rs'
@@ -132,6 +133,8 @@ try {
     if (-not (Test-Path -LiteralPath 'Cargo.lock')) {
         Invoke-CargoStep 'Initialize Cargo.lock' @('generate-lockfile')
     }
+    Invoke-CargoStep 'Resolve manifest dependencies' @('update','--workspace')
+    Invoke-CargoStep 'Refresh Scenic dependency' @('update','-p','scenic')
     $product = '^(?:craft-)?(?:vectorcraft|anicraft|composecraft|photocraft|motioncraft|crashcraft)(?:-|$)'
     [Console]::WriteLine('--- BOUNDARY: inspect locked package identities ---')
     foreach ($line in Get-Content -LiteralPath 'Cargo.lock' -ErrorAction Stop) {
