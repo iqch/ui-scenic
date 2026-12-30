@@ -9,17 +9,29 @@ pub fn mode(ui:&mut Ui,tween:&mut bool,motion:&mut Option<MotionCurve>){
     if mode!=old {*tween=mode!=0;*motion=if mode==2{Some(MotionCurve::default())}else{None};}
 }
 pub fn show<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32){
+    editor(ui,layer,frame,frames,None);
+}
+
+pub type ChannelChoices=std::collections::BTreeMap<String,Vec<(u64,String)>>;
+
+/// Use the same graph and property list, with keys authored by value changes.
+pub fn show_channels<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:&ChannelChoices){
+    editor(ui,layer,frame,frames,Some(choices));
+}
+
+fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Option<&ChannelChoices>){
+        let changes_only=choices.is_some();
         let f=*frame;
         let locked=layer.locked;
         let l=&mut layer.animation;
         let independent_id=ui.scope_id().with("independent_mode");
-        let mut independent=ui.data_mut(|d|d.get_temp::<bool>(independent_id)).unwrap_or(true);
+        let mut independent=changes_only || ui.data_mut(|d|d.get_temp::<bool>(independent_id)).unwrap_or(true);
         let mut hidden=Vec::<String>::new();
         let filter_id=ui.scope_id().with("channel_filter");
         let mut values=Vec::<(String,f32)>::new();
         ui.horizontal(|ui|{
-            ui.selectable_value(&mut independent,true,"Channels");
-            ui.selectable_value(&mut independent,false,"Span easing");
+            if !changes_only {ui.selectable_value(&mut independent,true,"Channels");
+            ui.selectable_value(&mut independent,false,"Span easing");}
             ui.separator();ui.strong(&layer.name);ui.label(format!("Frame {f}"));
         if independent {
             let mut catalog=l.defaults.clone();
@@ -48,7 +60,7 @@ pub fn show<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32){
             ui.data_mut(|d|{d.insert_temp(filter_id,hidden.clone());d.insert_temp(filter_id.with("query"),query);});
         }
         });
-        ui.data_mut(|d|d.insert_temp(independent_id,independent));
+        if !changes_only {ui.data_mut(|d|d.insert_temp(independent_id,independent));}
         if independent {
             let values:Vec<_>=values.into_iter().filter(|(n,_)|!hidden.contains(n)).collect();
             let id=filter_id.with("scalar_channel");
@@ -79,8 +91,13 @@ pub fn show<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32){
                         let discrete=l.scalar_channels.get(name).is_some_and(|c|c.discrete);
                         ui.add_enabled_ui(!locked,|ui|{
                             let old=value;
-                            if discrete{let mut on=value>=0.5;if ui.checkbox(&mut on,"").changed(){value=if on{1.}else{0.};}}else{ui.add_sized([65.,20.],crate::numeric_drag::DragValue::new(&mut value).speed(0.01));}
-                            let toggle=crate::icons::button(ui,if keyed{"channel-key-on"}else{"channel-key-off"},if keyed{"Remove channel key"}else{"Insert channel key"},keyed);
+                            if let Some(items)=choices.and_then(|all|all.get(name)){
+                                let label=items.iter().find(|(v,_)|*v as f32==value).map_or("Missing",|(_,label)|label.as_str());
+                                egui::ComboBox::from_id_salt("choice").width(65.).selected_text(label).show_ui(ui,|ui|{
+                                    for (v,label) in items{ui.selectable_value(&mut value,*v as f32,label.as_str());}
+                                });
+                            }else if discrete{let mut on=value>=0.5;if ui.checkbox(&mut on,"").changed(){value=if on{1.}else{0.};}}else{ui.add_sized([65.,20.],crate::numeric_drag::DragValue::new(&mut value).speed(0.01));}
+                            let toggle=(!changes_only || keyed) && crate::icons::button(ui,if keyed{"channel-key-on"}else{"channel-key-off"},if keyed{"Remove channel key"}else{"Insert channel key"},keyed);
                             if toggle||value!=old {selected=name.clone();ui.data_mut(|d|d.remove::<Picks>(id.with("keys")));let c=l.scalar_channels.entry(name.clone()).or_default();c.discrete=discrete;if toggle&&keyed&&value==old{c.keys.remove(&f);}else{let k=c.keys.entry(f).or_insert_with(||{let mut k=crate::motion::ScalarKey::new(value);k.interpolation=crate::motion::Interpolation::Bezier;k});k.value=value;if discrete{k.interpolation=crate::motion::Interpolation::Hold;c.post=PostExtrapolation::Hold;}}}
                         });
                     });});}
@@ -88,7 +105,7 @@ pub fn show<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32){
             }
             let mut child=ui.new_child(egui::UiBuilder::new().id_salt(id).max_rect(right));
             child.set_clip_rect(right.intersect(ui.clip_rect()));
-            graph(&mut child,id,l,&values,&mut selected,frame,frames,locked);
+            graph(&mut child,id,l,&values,&mut selected,frame,frames,locked,choices);
             ui.data_mut(|d|d.insert_temp(id,selected));
             return;
         }
@@ -189,7 +206,7 @@ fn retime(l:&mut Animation,keys:&mut Picks,source:&Clip,dx:i64,dy:f32,last:u32)-
 struct Drag {
     from:Pos2, kind:u8, key:(String,u32), source:Clip, old:Picks, range:[f32;2],
 }
-fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected:&mut String,frame:&mut u32,frames:u32,locked:bool){
+fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected:&mut String,frame:&mut u32,frames:u32,locked:bool,choices:Option<&ChannelChoices>){
     if values.is_empty(){ui.label("Choose channels in the filter.");return}
     let kid=id.with("keys");
     let mut keys=ui.data(|d|d.get_temp::<Picks>(kid)).unwrap_or_default();
@@ -415,7 +432,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             if res.drag_started(){drag=Some(Drag{from,kind,key,source:snapshot(l,&keys),old,range:[lo,hi]});}
         }
     }
-    if res.double_clicked() && !locked && hit.is_none() && let Some(q)=pointer.filter(|q|r.contains(*q)){
+    if choices.is_none() && res.double_clicked() && !locked && hit.is_none() && let Some(q)=pointer.filter(|q|r.contains(*q)){
         let f=time(q.x);let c=l.scalar_channels.entry(selected.clone()).or_default();
 
         let y=
@@ -484,9 +501,13 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         let single=clip.iter().all(|k|k.0==clip[0].0);
         keys.clear();
         for (mut n,f,k) in clip{
-            if single && l.scalar_channels.get(&n).is_some_and(|c|c.discrete)==l.scalar_channels.get(selected).is_some_and(|c|c.discrete){n=selected.clone();}
+            if single && choices.is_none_or(|m|m.contains_key(&n)==m.contains_key(selected.as_str())) && l.scalar_channels.get(&n).is_some_and(|c|c.discrete)==l.scalar_channels.get(selected).is_some_and(|c|c.discrete){n=selected.clone();}
             let at=frame.saturating_add(f-first);
             if at>frames||!values.iter().any(|(a,_)|a==&n){continue}
+            if let Some(options)=choices{
+                if options.get(&n).is_some_and(|items|!items.iter().any(|(v,_)|*v as f32==k.value)){continue}
+                if l.scalar_channels.get(&n).and_then(|c|c.sample(at)).or_else(||l.defaults.get(&n).copied())==Some(k.value){continue}
+            }
             let c=l.scalar_channels.entry(n.clone()).or_default();
             c.keys.insert(at,k);keys.push((n,at));
         }

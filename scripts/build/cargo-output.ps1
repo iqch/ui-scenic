@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R18'
-$commitMessage = 'UI-R18: Expose standard timeline for motion channels'
+$revision = 'UI-R19'
+$commitMessage = 'UI-R19: Standard Motion Editor for change-only channels'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
