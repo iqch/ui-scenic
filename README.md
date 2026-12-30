@@ -1,4 +1,4 @@
-# ui-scenic · UI-R12
+# ui-scenic · UI-R14
 
 Общий каркас Any Crafts для egui 0.37. Пакет ui-scenic, импорт ui_scenic. Зависимость потребителя в Cargo.toml
 
@@ -50,3 +50,7 @@ UI-R8: scene and transport share one row; SVG keyframe controls (F6 / Shift+F6).
 Space — запуск/остановка воспроизведения активного документа (Timeline и Motion Editor), кроме ввода текста и чисел.
 
 Motion Editor: channel-key-on.svg / channel-key-off.svg отображают наличие ключа текущего канала; кнопка переключает ключ на текущем кадре. Иконки доступны для переопределения через icons::load.
+
+Timeline: щелчок по образцу цвета открывает компактный стандартный picker egui; щелчок вне него закрывает picker. Правая кнопка сбрасывает цвет слоя.
+
+UI-R14: drag layer names to reorder; the dock tab strip follows the selected layer header colour. Frame boundaries and key markers are drawn in separate passes.

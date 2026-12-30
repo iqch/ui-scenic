@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R12'
-$commitMessage = 'UI-R12: Match Motion Editor frame ruler to Timeline'
+$revision = 'UI-R14'
+$commitMessage = 'UI-R14: Improve timeline layer interaction and frame drawing'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

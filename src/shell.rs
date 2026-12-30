@@ -141,6 +141,9 @@ impl<D:Clone> Workspace<D>{
         let Some(mut right)=inspector else{return};
         let timed=doc.fps.is_some();
         if !timed || !self.motion_editor{t.motion=false;}
+        let header_rect=Rect::from_min_size(lower.available_rect_before_wrap().min,vec2(lower.available_width(),28.));
+        let selected_color=doc.scenes[t.scene].layers.get(t.layer).map_or(T.accent_dim,|l|layer_header(l.header_color,true));
+        lower.painter().rect_filled(header_rect,0.,selected_color);
         lower.horizontal(|ui|{
             ui.selectable_value(&mut t.motion,false,if timed{"Timeline"}else{"Layers"});
             if timed && self.motion_editor{ui.selectable_value(&mut t.motion,true,"Motion Editor");}
@@ -360,7 +363,27 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     let x=|f:u32|split+(f as f32-0.5)*cell-offset.x;
     let at=|px:f32|(((px-split+offset.x)/cell).floor().max(0.) as u32).saturating_add(1).min(count);
     let lo=at(split);let hi=at(rect.right());
-    if (r.clicked()||r.dragged()) && let Some(q)=r.interact_pointer_pos(){
+    let drag_key=key.with("layer_drag");
+    let mut moving=ui.data(|d|d.get_temp::<usize>(drag_key));
+    if r.drag_started_by(egui::PointerButton::Primary){
+        let origin=ui.input(|i|i.pointer.press_origin());
+        moving=origin.filter(|q|q.x<split-78. && q.y>=top).map(|q|((q.y-top+offset.y)/row) as usize).filter(|&i|i<s.layers.len());
+        if let Some(i)=moving{*active=i;ui.data_mut(|d|d.insert_temp(drag_key,i));}
+    }
+    if let Some(from)=moving{
+        if let Some(q)=ui.input(|i|i.pointer.interact_pos()){
+            if !s.layers.is_empty(){
+                let to=(((q.y-top+offset.y)/row).floor().max(0.) as usize).min(s.layers.len()-1);
+                if r.drag_stopped() && from<s.layers.len() && from!=to{
+                    let layer=s.layers.remove(from);s.layers.insert(to,layer);*active=to;
+                }else if r.dragged(){
+                    let y=top+(to as f32+if to>from{1.}else{0.})*row-offset.y;
+                    ui.painter_at(rect).hline(rect.left()..=split,y.clamp(top,rect.bottom()),Stroke::new(2.,T.selection));
+                }
+            }
+        }
+        if r.drag_stopped() || !ui.input(|i|i.pointer.primary_down()){ui.data_mut(|d|d.remove::<usize>(drag_key));}
+    }else if (r.clicked()||r.dragged()) && let Some(q)=r.interact_pointer_pos(){
         if timed && q.x>=split{*frame=at(q.x);}
         if q.y>=top{
             let i=((q.y-top+offset.y)/row) as usize;
@@ -368,37 +391,30 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
                 *active=i;
                 if r.clicked() && q.x<split && q.x>=split-26.{l.locked=!l.locked;}
                 else if r.clicked() && q.x<split && q.x>=split-52.{l.visible=!l.visible;}
-                else if r.clicked() && q.x>=split-78. && q.x<split-52.{ui.data_mut(|d|d.insert_temp(key.with("colour"),Some(i)));}
             }
         }
-    }
-    if let Some(i)=ui.data(|d|d.get_temp::<Option<usize>>(key.with("colour"))).flatten(){
-        let mut open=true;
-        if let Some(l)=s.layers.get_mut(i){
-            egui::Window::new("Layer colour").id(key.with("colour_window")).collapsible(false).resizable(false).open(&mut open).show(ui.ctx(),|ui|{
-                let mut tint=l.header_color.unwrap_or([128,128,128]);
-                if ui.color_edit_button_srgb(&mut tint).changed(){l.header_color=Some(tint);}
-                if ui.button("Reset").clicked(){l.header_color=None;}
-            });
-        }else{open=false;}
-        if !open{ui.data_mut(|d|d.insert_temp(key.with("colour"),None::<usize>));}
     }
     let p=ui.painter_at(rect);
     p.text(rect.left_top()+vec2(5.,12.),egui::Align2::LEFT_CENTER,"Layers",egui::FontId::proportional(13.),T.text);
     let rows=p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(rect.left(),top),rect.max)));
     let tracks=rows.with_clip_rect(rows.clip_rect().intersect(Rect::from_min_max(pos2(split,top),rect.max)));
-    for (i,l) in s.layers.iter().enumerate(){
+    for (i,l) in s.layers.iter_mut().enumerate(){
         let y=top+(i as f32+0.5)*row-offset.y;
         if y<top-14.{continue}if y>rect.bottom()+14.{break}
-        let base=if i==*active{T.accent_dim}else{T.panel};
-        let header=l.header_color.map_or(base,|tint|{
-            let mix=|a:u8,b:u8|(0.7*a as f32+0.3*b as f32).round() as u8;
-            C::from_rgb(mix(base.r(),tint[0]),mix(base.g(),tint[1]),mix(base.b(),tint[2]))
-        });
+        let header=layer_header(l.header_color,i==*active);
         rows.rect_filled(Rect::from_min_max(pos2(rect.left(),y-13.),pos2(split,y+13.)),0.,header);
         rows.rect_filled(Rect::from_min_size(pos2(rect.left(),y-13.),vec2(4.,26.)),0.,T.span);
-        let tint=l.header_color.unwrap_or([128,128,128]);
-        rows.rect_filled(Rect::from_center_size(pos2(split-65.,y),vec2(13.,13.)),2.,C::from_rgb(tint[0],tint[1],tint[2]));
+        let swatch=Rect::from_center_size(pos2(split-65.,y),vec2(18.,18.));
+        if swatch.top()>=top && swatch.bottom()<=rect.bottom(){
+            let mut tint=l.header_color.unwrap_or([128,128,128]);
+            let response=ui.put(swatch,|ui:&mut Ui|{
+                ui.spacing_mut().interact_size=vec2(18.,18.);
+                ui.color_edit_button_srgb(&mut tint)
+            });
+            if response.changed(){l.header_color=Some(tint);}
+            if response.secondary_clicked(){l.header_color=None;}
+            response.on_hover_text("Layer colour · Right click to reset");
+        }
         icons::draw(&rows,Rect::from_center_size(pos2(rect.left()+13.,y),vec2(15.,15.)),"anicraft-layer",T.text);
         for (dx,name) in [(39.,if l.visible{"eye"}else{"eye-off"}),(13.,if l.locked{"lock"}else{"lock-open"})]{
             icons::draw(&rows,Rect::from_center_size(pos2(split-dx,y),vec2(16.,16.)),name,T.text);
@@ -412,7 +428,15 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
                 let end=keys.peek().map_or(x(count)+cell/2.,|entry|x(*entry.0)-cell/2.);
                 let fill=if !l.visible{T.span_empty}else if k.tween && k.motion.is_some(){T.tween_motion}else if k.tween{T.tween_shape}else{T.span};
                 tracks.rect_filled(Rect::from_min_max(pos2(x(f)-cell/2.,y-11.),pos2(end,y+11.)),0.,fill);
-                tracks.circle_filled(pos2(x(f),y),4.,if l.visible{T.ink}else{T.text});
+            }
+            for f in lo..=hi{
+                let edge=x(f)-cell/2.;
+                tracks.vline(edge,y-11. ..=y+11.,Stroke::new(1.,C::from_black_alpha(45)));
+            }
+            for (&f,_) in l.keys.range(lo..=hi){
+                let radius=(cell*0.38).min(4.);
+                let center=pos2(x(f),y);
+                tracks.circle_filled(center,radius,if l.visible{T.ink}else{T.text});
             }
         }
     }
@@ -434,4 +458,12 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             ruler.text(center,egui::Align2::CENTER_CENTER,frame.to_string(),theme::font(theme::Type::Caption),T.ink);
         }
     }
+}
+
+fn layer_header(tint:Option<[u8;3]>,active:bool)->C{
+    let base=if active{T.accent_dim}else{T.panel};
+    tint.map_or(base,|tint|{
+        let mix=|a:u8,b:u8|(0.7*a as f32+0.3*b as f32).round() as u8;
+        C::from_rgb(mix(base.r(),tint[0]),mix(base.g(),tint[1]),mix(base.b(),tint[2]))
+    })
 }
