@@ -1,4 +1,4 @@
-# ui-scenic · UI-R8
+# ui-scenic · UI-R9
 
 Общий каркас Any Crafts для egui 0.37. Пакет ui-scenic, импорт ui_scenic. Зависимость потребителя в Cargo.toml
 

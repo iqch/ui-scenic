@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R8'
-$commitMessage = 'UI-R8: Compact transport and layer colours'
+$revision = 'UI-R9'
+$commitMessage = 'UI-R9: Publish keyframe SVG asset'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
@@ -20,6 +20,7 @@ $revisionFiles = @(
     'assets/icons/up.svg'
     'assets/icons/rotate-cw.svg'
     'assets/icons/anicraft-layer.svg'
+    'assets/icons/anicraft-insert-keyframe.svg'
     'assets/icons/eye.svg'
     'assets/icons/lock-open.svg'
     'assets/icons/lock.svg'
