@@ -23,6 +23,13 @@ pub fn load(ctx:&egui::Context,name:&str,path:impl AsRef<std::path::Path>)->Resu
 }
 fn builtin(name:&str)->Option<&'static [u8]>{
     match name {
+        "chevron-left"=>Some(include_bytes!("../assets/icons/chevron-left.svg")),
+        "up"=>Some(include_bytes!("../assets/icons/up.svg")),
+        "chevrons-left"=>Some(include_bytes!("../assets/icons/chevrons-left.svg")),
+        "chevrons-right"=>Some(include_bytes!("../assets/icons/chevrons-right.svg")),
+        "rotate-cw"=>Some(include_bytes!("../assets/icons/rotate-cw.svg")),
+        "anicraft-layer"=>Some(include_bytes!("../assets/icons/anicraft-layer.svg")),
+
         "chevron-down"=>Some(include_bytes!("../assets/icons/chevron-down.svg")),
         "chevron-right"=>Some(include_bytes!("../assets/icons/chevron-right.svg")),
         "eye-off"=>Some(include_bytes!("../assets/icons/eye-off.svg")),

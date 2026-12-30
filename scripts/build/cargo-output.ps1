@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R4'
-$commitMessage = 'UI-R4: Connect Scenic document format'
+$revision = 'UI-R5'
+$commitMessage = 'UI-R5: Separate Stage and Timeline and align workspace controls'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
@@ -14,6 +14,12 @@ $revisionFiles = @(
     'assets/icons/chevron-down.svg'
     'assets/icons/chevron-right.svg'
     'assets/icons/eye-off.svg'
+    'assets/icons/chevrons-left.svg'
+    'assets/icons/chevrons-right.svg'
+    'assets/icons/chevron-left.svg'
+    'assets/icons/up.svg'
+    'assets/icons/rotate-cw.svg'
+    'assets/icons/anicraft-layer.svg'
     'assets/icons/eye.svg'
     'assets/icons/lock-open.svg'
     'assets/icons/lock.svg'
