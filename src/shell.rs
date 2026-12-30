@@ -363,9 +363,19 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     let x=|f:u32|split+(f as f32-0.5)*cell-offset.x;
     let at=|px:f32|(((px-split+offset.x)/cell).floor().max(0.) as u32).saturating_add(1).min(count);
     let lo=at(split);let hi=at(rect.right());
+    let rename_key=key.with("layer_rename");
+    let mut rename=ui.data(|d|d.get_temp::<(usize,String)>(rename_key));
+    if rename.as_ref().is_some_and(|(i,_)|*i>=s.layers.len()){rename=None;}
+    let mut begin_rename=false;
+    if rename.is_none() && r.double_clicked() && let Some(q)=r.interact_pointer_pos(){
+        if q.x>=rect.left()+26. && q.x<split-78. && q.y>=top{
+            let i=((q.y-top+offset.y)/row) as usize;
+            if let Some(l)=s.layers.get(i){*active=i;rename=Some((i,l.name.clone()));begin_rename=true;}
+        }
+    }
     let drag_key=key.with("layer_drag");
     let mut moving=ui.data(|d|d.get_temp::<usize>(drag_key));
-    if r.drag_started_by(egui::PointerButton::Primary){
+    if rename.is_none() && r.drag_started_by(egui::PointerButton::Primary){
         let origin=ui.input(|i|i.pointer.press_origin());
         moving=origin.filter(|q|q.x<split-78. && q.y>=top).map(|q|((q.y-top+offset.y)/row) as usize).filter(|&i|i<s.layers.len());
         if let Some(i)=moving{*active=i;ui.data_mut(|d|d.insert_temp(drag_key,i));}
@@ -383,7 +393,7 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             }
         }
         if r.drag_stopped() || !ui.input(|i|i.pointer.primary_down()){ui.data_mut(|d|d.remove::<usize>(drag_key));}
-    }else if (r.clicked()||r.dragged()) && let Some(q)=r.interact_pointer_pos(){
+    }else if rename.is_none() && (r.clicked()||r.dragged()) && let Some(q)=r.interact_pointer_pos(){
         if timed && q.x>=split{*frame=at(q.x);}
         if q.y>=top{
             let i=((q.y-top+offset.y)/row) as usize;
@@ -419,7 +429,20 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         for (dx,name) in [(39.,if l.visible{"eye"}else{"eye-off"}),(13.,if l.locked{"lock"}else{"lock-open"})]{
             icons::draw(&rows,Rect::from_center_size(pos2(split-dx,y),vec2(16.,16.)),name,T.text);
         }
-        rows.with_clip_rect(rows.clip_rect().intersect(Rect::from_min_max(rect.min,pos2(split-78.,rect.bottom())))).text(pos2(rect.left()+26.,y),egui::Align2::LEFT_CENTER,&l.name,egui::FontId::proportional(13.),T.text);
+        if let Some((index, draft))=rename.as_mut().filter(|(index,_)|*index==i){
+            let edit_rect=Rect::from_min_max(pos2(rect.left()+26.,y-11.),pos2(split-79.,y+11.));
+            let response=ui.put(edit_rect,egui::TextEdit::singleline(draft).id(key.with(("rename_edit",*index))).desired_width(edit_rect.width()));
+            if begin_rename{response.request_focus();}
+            let cancel=ui.input(|input|input.key_pressed(egui::Key::Escape));
+            let accept=ui.input(|input|input.key_pressed(egui::Key::Enter));
+            if cancel || accept || (!begin_rename && response.lost_focus()){
+                if !cancel && !draft.trim().is_empty(){l.name=draft.trim().to_owned();}
+                response.surrender_focus();
+                rename=None;
+            }
+        }else{
+            rows.with_clip_rect(rows.clip_rect().intersect(Rect::from_min_max(rect.min,pos2(split-78.,rect.bottom())))).text(pos2(rect.left()+26.,y),egui::Align2::LEFT_CENTER,&l.name,egui::FontId::proportional(13.),T.text);
+        }
         if timed{
             let start=l.keys.range(..=lo).next_back().map_or(lo,|(&f,_)|f);
             let mut keys=l.keys.range(start..).peekable();
@@ -458,6 +481,7 @@ fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             ruler.text(center,egui::Align2::CENTER_CENTER,frame.to_string(),theme::font(theme::Type::Caption),T.ink);
         }
     }
+    ui.data_mut(|d|{if let Some(value)=rename{d.insert_temp(rename_key,value);}else{d.remove::<(usize,String)>(rename_key);}});
 }
 
 fn layer_header(tint:Option<[u8;3]>,active:bool)->C{

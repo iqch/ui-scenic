@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R14'
-$commitMessage = 'UI-R14: Improve timeline layer interaction and frame drawing'
+$revision = 'UI-R15'
+$commitMessage = 'UI-R15: Inline layer rename'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
