@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R45'
-$commitMessage = 'UI-R45: Shared Auto Key recording and timeline navigation'
+$revision = 'UI-R46'
+$commitMessage = 'UI-R46: Consistent channel properties and Set Key'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

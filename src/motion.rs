@@ -207,12 +207,52 @@ impl ScalarCurve {
 }
 /// Apply the shared background to a numeric, boolean or color property widget.
 pub fn property_widget<R>(ui:&mut egui::Ui,state:PropertyState,draw:impl FnOnce(&mut egui::Ui)->R)->R {
-    let Some(color)=state.color() else{return draw(ui)};
+    // Keep the same widget identity as the playhead crosses a key.
     ui.scope(|ui|{
-        let w=&mut ui.visuals_mut().widgets;
-        for v in [&mut w.inactive,&mut w.hovered,&mut w.active,&mut w.open]{v.bg_fill=color;v.weak_bg_fill=color;}
+        if let Some(color)=state.color(){
+            let visuals=ui.visuals_mut();
+            visuals.extreme_bg_color=color;
+            let w=&mut visuals.widgets;
+            for v in [&mut w.inactive,&mut w.hovered,&mut w.active,&mut w.open]{
+                v.bg_fill=color;
+                v.weak_bg_fill=color;
+            }
+        }
         draw(ui)
     }).inner
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum PropertyAction { SetKey, RemoveCurve }
+impl PropertyAction {
+    pub fn apply(self,curve:&mut ScalarCurve,frame:u32,value:f32,discrete:bool){
+        match self {
+            Self::SetKey=>set_property_key(curve,frame,value,discrete),
+            Self::RemoveCurve if !curve.keys.is_empty()=>{
+                let constant=curve.sample(frame).unwrap_or(value);
+                *curve=ScalarCurve{constant:Some(constant),discrete:curve.discrete,..Default::default()};
+            }
+            Self::RemoveCurve=>{}
+        }
+    }
+}
+
+pub fn channel_control(ui:&mut egui::Ui,state:PropertyState,writable:bool,
+    draw:impl FnOnce(&mut egui::Ui)->egui::Response)->(egui::Response,Option<PropertyAction>){
+    let response=property_widget(ui,state,draw);
+    if let Some(color)=state.color(){
+        ui.painter().rect_stroke(response.rect.expand(1.),3.,egui::Stroke::new(2.,color),egui::StrokeKind::Outside);
+    }
+    let mut requested=None;
+    if writable && response.enabled(){
+        response.context_menu(|ui|{
+            if ui.button("Set Key").clicked(){requested=Some(PropertyAction::SetKey);ui.close();}
+            if state!=PropertyState::Constant && ui.button("Remove Curve").on_hover_text("Keep the value at the current frame").clicked(){
+                requested=Some(PropertyAction::RemoveCurve);ui.close();
+            }
+        });
+    }
+    (response,requested)
 }
 
 /// Application-wide UI preference, independent of the document and undo.
