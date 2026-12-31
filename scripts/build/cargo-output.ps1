@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R49'
-$commitMessage = 'UI-R49: Separate inline color picker from animation menu'
+$revision = 'UI-R50'
+$commitMessage = 'UI-R50: Reuse native color picker and separate animation popup identity'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

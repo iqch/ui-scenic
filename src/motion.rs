@@ -245,7 +245,10 @@ pub fn channel_control(ui:&mut egui::Ui,state:PropertyState,writable:bool,
     }
     let mut requested=None;
     if writable && response.enabled(){
-        response.context_menu(|ui|{
+        // Keep the animation popup identity separate from the native widget popup.
+        let mut menu_response=response.clone();
+        menu_response.id=response.id.with("animation_property_menu");
+        menu_response.context_menu(|ui|{
             if ui.button("Set Key").clicked(){requested=Some(PropertyAction::SetKey);ui.close();}
             if state!=PropertyState::Constant && ui.button("Remove Curve").on_hover_text("Keep the value at the current frame").clicked(){
                 requested=Some(PropertyAction::RemoveCurve);ui.close();
@@ -313,23 +316,7 @@ impl<D:Clone> crate::Layer<D>{
     }
 }
 
-/// Primary click edits the color; secondary click is reserved for channel_control.
+/// Use the same native color picker as layer properties.
 pub fn channel_color(ui:&mut egui::Ui,rgb:&mut [u8;3])->egui::Response {
-    let color=egui::Color32::from_rgb(rgb[0],rgb[1],rgb[2]);
-    let mut response=ui.add(egui::Button::new("").fill(color).min_size(egui::vec2(24.,20.)));
-    let id=response.id.with("channel_color_inline");
-    let mut open=ui.ctx().data(|d|d.get_temp::<bool>(id)).unwrap_or(false);
-    if response.clicked_by(egui::PointerButton::Primary){open=!open;}
-    if open && response.enabled(){
-        let mut edited=color;
-        // Render in the same UI, without a competing window or popup.
-        ui.vertical(|ui|{
-            egui::color_picker::color_picker_color32(ui,&mut edited,egui::color_picker::Alpha::Opaque);
-            if ui.button("Close").clicked(){open=false;}
-        });
-        let next=[edited.r(),edited.g(),edited.b()];
-        if next!=*rgb{*rgb=next;response.mark_changed();}
-    }else if !response.enabled(){open=false;}
-    ui.ctx().data_mut(|d|d.insert_temp(id,open));
-    response
+    ui.color_edit_button_srgb(rgb)
 }

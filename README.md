@@ -135,3 +135,6 @@ Windows: scripts/build/check.cmd — проверки; scripts/build/build.cmd �
 
 ### UI-R49
 Color properties use an inline picker opened by primary click, independent of the animation context menu.
+
+### UI-R50
+Use the native layer color picker for channel colors. Animation context menus have a separate popup identity.
