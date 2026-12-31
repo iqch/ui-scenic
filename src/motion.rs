@@ -161,3 +161,22 @@ impl ScalarCurve {
         Some(a.value+(frame.get()-start.get())*if slope.is_finite(){slope}else{0.})
     }
 }
+
+/// Explicit key command for an animatable property control.
+pub fn set_key_menu(response: &egui::Response, motion: bool) -> bool {
+    let mut requested=false;
+    if motion && response.enabled() {
+        response.context_menu(|ui| {
+            if ui.button("Set Key").clicked() { requested=true; ui.close(); }
+        });
+    }
+    requested
+}
+/// Record one value at the requested time without synthesizing a first key.
+pub fn set_property_key(curve: &mut ScalarCurve, frame:u32, value:f32, discrete:bool) {
+    if !value.is_finite() {return}
+    curve.discrete=discrete;
+    let key=curve.keys.entry(frame).or_insert_with(||ScalarKey::new(value));
+    key.value=value;
+    if discrete {key.interpolation=Interpolation::Hold;}
+}
