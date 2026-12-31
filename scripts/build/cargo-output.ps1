@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R40'
-$commitMessage = 'UI-R40: Consolidated README documentation'
+$revision = 'UI-R41'
+$commitMessage = 'UI-R41: Keep active track while scrubbing'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

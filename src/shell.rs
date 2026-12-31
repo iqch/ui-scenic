@@ -455,7 +455,7 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             let i=((q.y-top+offset.y)/row) as usize;
             let f=at(q.x);
             if (q.x-x(f)).abs()<=6. && t.times.get(i).is_some_and(|v|v.contains(&f)) && s.layers.get(i).is_some_and(|l|!l.locked){
-                note=Some((i,f));*active=i;
+                note=Some((i,f));
                 ui.data_mut(|d|d.insert_temp(notes,(i,f)));
             }
         }
@@ -488,8 +488,11 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         }
         if r.drag_stopped() || !ui.input(|i|i.pointer.primary_down()){ui.data_mut(|d|d.remove::<usize>(drag_key));}
     }else if note.is_none() && rename.is_none() && (r.clicked()||r.dragged()) && let Some(q)=r.interact_pointer_pos(){
-        if timed && q.x>=split{*frame=at(q.x);}
-        if q.y>=top{
+        // A scrub owns time for the whole gesture, even across the row headers.
+        let origin=ui.input(|i|i.pointer.press_origin()).unwrap_or(q);
+        if timed && origin.x>=split {
+            *frame=at(q.x.max(split));
+        }else if r.clicked() && q.x<split && q.y>=top{
             let i=((q.y-top+offset.y)/row) as usize;
             if let Some(l)=s.layers.get_mut(i){
                 *active=i;
