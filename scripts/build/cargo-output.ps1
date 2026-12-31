@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R26'
-$commitMessage = 'UI-R26: Timeline navigation, layer separators and inline region labels'
+$revision = 'UI-R27'
+$commitMessage = 'UI-R27: Publish timeranges icon'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
@@ -32,6 +32,7 @@ $revisionFiles = @(
     'assets/icons/plus.svg'
     'assets/icons/trash.svg'
     'assets/icons/zoom-in.svg'
+    'assets/icons/timeranges.svg'
     'examples/studio.rs'
     'scripts/build/build.cmd'
     'scripts/build/cargo-output.ps1'
