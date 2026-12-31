@@ -1,4 +1,4 @@
-# ui-scenic · UI-R38
+# ui-scenic · UI-R39
 
 Общий каркас Any Crafts для egui 0.37. Пакет ui-scenic, импорт ui_scenic. Зависимость потребителя в Cargo.toml
 
@@ -138,3 +138,6 @@ Channel rows no longer have key buttons; keyed names use heavier text, overflow 
 
 ### UI-R38
 Shared `motion::PropertyState`, `ScalarCurve::property_state`, and `motion::property_widget`. Applications with independent curve types can use `PropertyState::from_times`. Classic tween key marker in Workspace layer heading. For multi-component controls use the maximum state (key, interpolation, extrapolation, constant).
+
+### UI-R39
+Motion Editor key selection and editing preserve the playhead. Ruler scrubbing remains independent.

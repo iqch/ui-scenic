@@ -400,9 +400,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             let mut t=first;
             if ui.add(egui::DragValue::new(&mut t).range(1.0..=f32::MAX).speed(0.01).prefix("Time ").max_decimals(5)).changed() && t.is_finite(){
                 let source=snapshot(l,&keys);
-                if let Some(by)=retime(l,&mut keys,&source,t-first,0.,bands){
-                    *frame=(first+by).round().clamp(1.,frames as f32) as u32;
-                }
+                let _=retime(l,&mut keys,&source,t-first,0.,bands);
             }
         }
         let targets=keys.clone();
@@ -642,7 +640,6 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                     if kind!=1 && kind!=2 && add && res.clicked() && keys.contains(&k){keys.retain(|v|v!=&k);}else if !keys.contains(&k){keys.push(k);}
                 }
                 if kind!=3 || keys.len()==1{*selected=key.0.clone();}
-                *frame=key.1.frame().min(frames);
             }else{
                 if kind==4{*frame=key.1.frame().min(frames);}else if kind==6 && res.clicked(){keys.clear();}
             }
@@ -655,7 +652,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         let y=
             if c.discrete{(val(q.y)>=0.5) as u8 as f32}else{val(q.y)};
         let mut k=ScalarKey::new(y);k.interpolation=Interpolation::Bezier;if c.discrete{k.interpolation=Interpolation::Hold;}
-        c.keys.entry(f).or_insert(k);*frame=f.frame().min(frames);keys=vec![(selected.clone(),f)];
+        c.keys.entry(f).or_insert(k);keys=vec![(selected.clone(),f)];
     }
     if let Some(d)=&drag && let Some(q)=pointer && (res.dragged()||res.drag_stopped()){
         match d.kind {
@@ -670,7 +667,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             0|3 if !locked=>{
                 let dx=(q.x-d.from.x)*span/r.width();
                 let dy=if d.kind==3||ui.input(|i|i.modifiers.alt){0.}else{val(q.y)-val(d.from.y)};
-                if let Some(by)=retime(l,&mut keys,&d.source,dx,dy,bands){*frame=(d.key.1.get()+by).round().clamp(1.,frames as f32) as u32;}
+                let _=retime(l,&mut keys,&d.source,dx,dy,bands);
             }
             1|2 if !locked && !protected(bands,d.key.1.get())=>{
                 if let Some(c)=l.scalar_channels.get_mut(&d.key.0){
@@ -709,8 +706,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             }
         });
         if !locked && dx!=0 && !keys.is_empty(){
-            let source=snapshot(l,&keys);let by=retime(l,&mut keys,&source,dx as f32,0.,bands).unwrap_or(0.);
-            *frame=(*frame as f32+by).round().clamp(1.,frames as f32) as u32;
+            let source=snapshot(l,&keys);let _=retime(l,&mut keys,&source,dx as f32,0.,bands);
         }
     }
     if (action==1||action==2)&&!keys.is_empty(){
