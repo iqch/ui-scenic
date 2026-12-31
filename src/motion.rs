@@ -214,3 +214,51 @@ pub fn property_widget<R>(ui:&mut egui::Ui,state:PropertyState,draw:impl FnOnce(
         draw(ui)
     }).inner
 }
+
+/// Application-wide UI preference, independent of the document and undo.
+pub fn auto_key(ctx:&egui::Context)->bool {
+    ctx.data(|d|d.get_temp::<bool>(egui::Id::unique("scenic.auto_key"))).unwrap_or(true)
+}
+pub fn auto_key_button(ui:&mut egui::Ui){
+    let enabled=auto_key(ui.ctx());
+    if crate::icons::button(ui,"auto-key",if enabled{"Auto Key · On"}else{"Auto Key · Off"},enabled){
+        ui.ctx().data_mut(|d|d.insert_temp(egui::Id::unique("scenic.auto_key"),!enabled));
+    }
+}
+
+/// With recording disabled a constant stays constant. Existing keys remain
+/// editable at their exact time. Never overwrite a neighbouring subframe.
+pub fn record_scalar(curve:&mut ScalarCurve,frame:u32,previous:f32,value:f32,discrete:bool,auto:bool){
+    if previous==value || !value.is_finite(){return}
+    let exists=curve.keys.contains_key(&Time::new(frame as f32));
+    if !auto && !exists {
+        if curve.keys.is_empty(){curve.constant=Some(value);curve.discrete=discrete;}
+        return
+    }
+    set_property_key(curve,frame,value,discrete);
+    if discrete {curve.post=PostExtrapolation::Hold;}
+    else if !exists && let Some(key)=curve.keys.get_mut(&Time::new(frame as f32)){
+        key.interpolation=Interpolation::Bezier;
+    }
+}
+
+#[derive(Clone,Copy,PartialEq,Eq)]
+pub enum Recording { Static, Classic, Motion }
+impl<D:Clone> crate::Layer<D>{
+    pub fn recording(&self,frame:u32)->Recording{
+        match self.held(frame){
+            Some(k) if k.tween && k.motion.is_some()=>Recording::Motion,
+            Some(k) if k.tween=>Recording::Classic,
+            _=>Recording::Static,
+        }
+    }
+    /// The caller provides the evaluated frame, including unchanged properties.
+    pub fn record_frame(&mut self,frame:u32,data:D,auto:bool){
+        if self.locked{return}
+        let Some((&start,key))=self.keys.range(..=frame).next_back() else{return};
+        let dest=if auto && self.recording(frame)==Recording::Classic {frame}else{start};
+        let mut key=key.clone();
+        key.data=data;
+        self.keys.insert(dest,key);
+    }
+}

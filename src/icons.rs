@@ -23,6 +23,7 @@ pub fn load(ctx:&egui::Context,name:&str,path:impl AsRef<std::path::Path>)->Resu
 }
 fn builtin(name:&str)->Option<&'static [u8]>{
     match name {
+        "auto-key"=>Some(include_bytes!("../assets/icons/auto-key.svg")),
         "timeranges"=>Some(include_bytes!("../assets/icons/timeranges.svg")),
         "channel-key-on"=>Some(include_bytes!("../assets/icons/channel-key-on.svg")),
         "channel-key-off"=>Some(include_bytes!("../assets/icons/channel-key-off.svg")),

@@ -458,8 +458,17 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         if left+w>left && bottom+h>bottom{[left,left+w,bottom,bottom+h]}else{v}
     };
     if let Some(q)=res.hover_pos() && drag.is_none(){
-        let wheel=ui.input(|i|i.smooth_scroll_delta.y);
-        if wheel!=0.{let z=(-wheel*0.006).clamp(-2.,2.).exp();view=nav(view,q,0.,0.,z,z);}
+        let (wheel,ctrl,alt)=ui.input(|i|{
+            let delta=if i.modifiers.ctrl || i.modifiers.alt {
+                i.events.iter().map(|e|match e{
+                    egui::Event::MouseWheel{delta,unit,..}=> (delta.y+delta.x)*match unit{
+                        egui::MouseWheelUnit::Point=>1.,egui::MouseWheelUnit::Line=>32.,_=>r.width()
+                    },_=>0.
+                }).sum::<f32>()
+            }else{i.smooth_scroll_delta.y};
+            (delta,i.modifiers.ctrl,i.modifiers.alt)
+        });
+        if wheel!=0.{let z=(-wheel*0.006).clamp(-2.,2.).exp();view=if ctrl{nav(view,q,0.,0.,z,1.)}else if alt{nav(view,q,wheel,0.,1.,1.)}else{nav(view,q,0.,0.,z,z)};}
     }
     if let Some(d)=&drag && d.kind>=6 && let Some(q)=res.interact_pointer_pos(){
         let delta=q-d.from;

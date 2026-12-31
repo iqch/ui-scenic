@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R43'
-$commitMessage = 'UI-R43: Restore numeric property context menus'
+$revision = 'UI-R45'
+$commitMessage = 'UI-R45: Shared Auto Key recording and timeline navigation'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
@@ -32,6 +32,7 @@ $revisionFiles = @(
     'assets/icons/plus.svg'
     'assets/icons/trash.svg'
     'assets/icons/zoom-in.svg'
+    'assets/icons/auto-key.svg'
     'assets/icons/timeranges.svg'
     'examples/studio.rs'
     'scripts/build/build.cmd'

@@ -63,7 +63,7 @@ impl<N: Numeric> Widget for DragValue<'_, N> {
         // Own the interaction: native DragValue can switch to its own text editor.
         // A click-and-drag button keeps secondary clicks available to callers.
         let value = self.value.to_f64();
-        let number = if let Some(n) = self.decimals { format!("{value:.n$}") }
+        let number = if let Some(n) = self.decimals { if n==0 {format!("{value:.0}")} else {format!("{value:.n$}").trim_end_matches('0').trim_end_matches('.').to_owned()} }
             else if N::INTEGRAL { format!("{value:.0}") }
             else { format!("{value:.3}").trim_end_matches('0').trim_end_matches('.').to_owned() };
         let mut response = ui.add(egui::Button::new(format!("{}{}{}", self.prefix, number, self.suffix))
