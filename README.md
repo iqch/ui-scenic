@@ -1,4 +1,4 @@
-# ui-scenic · UI-R30
+# ui-scenic · UI-R31
 
 Общий каркас Any Crafts для egui 0.37. Пакет ui-scenic, импорт ui_scenic. Зависимость потребителя в Cargo.toml
 
@@ -112,5 +112,7 @@ Length задаёт длительность воспроизведения и �
 
 Кнопки управления слоями находятся слева от линейки кадров. Нижняя строка удалена. Alt+колесо меняет масштаб, Ctrl+колесо сдвигает время, колесо прокручивает список слоёв.
 
-### UI-R30
+### UI-R31
 Motion Editor lists only channels containing keys. Empty curves retain their model state; a new key makes the channel available again.
+
+UI-R31: Убрана суммарная дорожка All над графиком Motion Editor; высота линейки 24 px.

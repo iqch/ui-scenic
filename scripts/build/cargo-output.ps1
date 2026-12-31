@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R30'
-$commitMessage = 'UI-R30: Hide channels without keys in Motion Editor'
+$revision = 'UI-R31'
+$commitMessage = 'UI-R31: Remove aggregate key lane from Motion Editor'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

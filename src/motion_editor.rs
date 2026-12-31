@@ -445,7 +445,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     let (rect,_)=ui.allocate_exact_size(ui.available_size().max(vec2(1.,1.)),Sense::hover());
     let res=ui.interact(rect,id.with("graph_canvas"),Sense::click_and_drag());
     if rect.width()<120.||rect.height()<75.{return}
-    let r=Rect::from_min_max(rect.min+vec2(54.,42.),rect.max-vec2(10.,8.));
+    let r=Rect::from_min_max(rect.min+vec2(54.,24.),rect.max-vec2(10.,8.));
     let view_id=id.with("viewport");
     let mut stored=ui.data(|d|d.get_temp::<[f32;4]>(view_id));
     let shortcuts=ui.is_enabled() && (res.has_focus() || !ui.ctx().egui_wants_keyboard_input());
@@ -495,14 +495,12 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     let [start,end,lo,hi]=view;
     let span=end-start;
     let p=ui.painter_at(rect);p.rect_filled(rect,0.,T.panel_alt);
-    let lane=r.top()-8.;
     p.rect_filled(Rect::from_min_max(rect.min,pos2(rect.right(),r.top())),0.,T.header);
     let pt=|f:f32,y:f32|pos2(r.left()+(f-start)*r.width()/span,r.bottom()-(y-lo)*r.height()/(hi-lo));
     let exact=|x:f32|start+(x-r.left())*span/r.width();
     let time=|x:f32|(start+(x-r.left())*span/r.width()).round().clamp(1.,frames as f32) as u32;
     let val=|y:f32|lo+(r.bottom()-y)*(hi-lo)/r.height();
     let text=|q,a,s:String|{p.text(q,a,s,egui::FontId::monospace(11.),T.text_dim);};
-    text(pos2(rect.left()+5.,lane),egui::Align2::LEFT_CENTER,"All".into());
     let step=nice_step(hi-lo);
     for i in 0..16{let y=((lo/step).ceil()+i as f32)*step;if y>hi{break}
         let q=pt(start,y);p.line_segment([q,pt(end,y)],Stroke::new(1.,if y.abs()<1e-6{T.control_edge}else{T.separator}));
@@ -524,7 +522,6 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     let pointer=res.interact_pointer_pos().or_else(||res.hover_pos());
     let probe=if res.drag_started(){ui.input(|i|i.pointer.press_origin()).or(pointer)}else{pointer};
     let mut hit=None;let mut best=8.;
-    let mut all=std::collections::BTreeSet::new();
     let mut marks=Vec::new();
     let mut nearest=7.0_f32;
     let mut hover=None;
@@ -604,7 +601,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             let q=pt(f.get(),k.value);
             if !r.contains(q){continue}
             let key=(name.clone(),f);
-            marks.push((key.clone(),q));all.insert(f);
+            marks.push((key.clone(),q));
             let picked=keys.contains(&key);
             diamond(&gp,q,if picked{6.}else{4.},if picked{C::WHITE}else{color},Stroke::new(1.,C::BLACK));
             let mut test=|at:Pos2,kind:u8|{
@@ -639,11 +636,6 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         tip.rect_filled(Rect::from_min_size(corner,size),4.,C::from_rgb(23,23,29));
         tip.circle_filled(corner+vec2(12.,size.y*0.5),5.,color);
         tip.galley(corner+vec2(24.,6.),galley,C::WHITE);
-    }
-    for f in all{
-        let q=pos2(pt(f.get(),lo).x,lane);
-        diamond(&p,q,5.,if keys.iter().any(|k|k.1==f){ACCENT}else{T.text_dim},Stroke::new(1.,C::BLACK));
-        if probe.is_some_and(|m|m.distance(q)<8.){hit=Some(((String::new(),f),3));}
     }
     let x=pt(*frame as f32,lo).x;
     if x>=r.left() && x<=r.right(){
