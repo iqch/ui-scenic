@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R27'
-$commitMessage = 'UI-R27: Publish timeranges icon'
+$revision = 'UI-R28'
+$commitMessage = 'UI-R28: Layer scrollbar, wheel navigation and compact layer controls'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

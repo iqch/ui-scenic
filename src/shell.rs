@@ -236,15 +236,14 @@ impl<D:Clone> Workspace<D>{
                     });
                     let layer_names:Vec<_>=scene.layers.iter().enumerate().filter(|(i,_)|*i!=t.layer).map(|(_,l)|l.name.clone()).collect();
                     let layer=&mut scene.layers[t.layer];
-                    let title=layer.name.clone();
+                    let title=format!("Layer : {}",layer.name);
                     theme::section(ui,"layer",theme::Section::Rule,&title,None,|ui|{
-                        theme::row(ui,"Name",|ui|{identifier_edit(ui,&mut layer.name,&layer_names);});
-                        theme::row(ui,"Layer colour",|ui|{
+                        ui.horizontal(|ui|{
+                            ui.spacing_mut().item_spacing.x=3.;
+                            ui.spacing_mut().text_edit_width=(ui.available_width()-110.).max(50.);
+                            identifier_edit(ui,&mut layer.name,&layer_names);
                             let mut tint=layer.header_color.unwrap_or([128,128,128]);
                             if ui.color_edit_button_srgb(&mut tint).changed(){layer.header_color=Some(tint);}
-                            if ui.add_enabled(layer.header_color.is_some(),egui::Button::new("Reset")).clicked(){layer.header_color=None;}
-                        });
-                        theme::row(ui,"Controls",|ui|{
                             if icons::button(ui,if layer.visible{"eye"}else{"eye-off"},"Visibility",layer.visible){layer.visible=!layer.visible;}
                             if icons::button(ui,if layer.locked{"lock"}else{"lock-open"},"Lock",layer.locked){layer.locked=!layer.locked;}
                         });
@@ -364,13 +363,18 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     let mut offset=ui.data(|d|d.get_temp::<egui::Vec2>(key)).unwrap_or_default();
     let size=ui.available_size().max(egui::Vec2::ZERO);
     if size.y<30.||size.x<80.{return}
+    let row=28.;
+    let header_h=if timed{24.}else{0.};
+    let total=s.layers.len() as f32*row;
+    let viewport=size.y-header_h;
+    let max_y=(total-viewport).max(0.);
+    let gutter=if max_y>0.{12.}else{0.};
+    let size=vec2(size.x-gutter,size.y);
     let left=if timed{(size.x*0.35).clamp(140.,285.).min(size.x*0.65)}else{size.x};
     let width=size.x-left;
     let (rect,r)=ui.allocate_exact_size(size,Sense::click_and_drag());
     let split=rect.left()+left;
-    let row=28.;
-    let top=rect.top()+if timed{24.}else{0.};
-    let max_y=(s.layers.len() as f32*row+top-rect.bottom()).max(0.);
+    let top=rect.top()+header_h;
     if motion.as_ref().is_some_and(|t|t.reveal){offset.y=max_y;}
     let fit=timed && ui.is_enabled() && !ui.ctx().egui_wants_keyboard_input() &&
         ui.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Home)||i.consume_key(egui::Modifiers::NONE,egui::Key::F));
@@ -380,7 +384,7 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     }else if let Some(q)=r.hover_pos(){
         let wheel=ui.input(|i|i.smooth_scroll_delta);
         let ctrl=ui.input(|i|i.modifiers.ctrl);
-        if !timed || ui.input(|i|i.modifiers.shift){
+        if !timed || (!ctrl && !ui.input(|i|i.modifiers.alt)){
             offset.y-=wheel.y+wheel.x;
         }else if ctrl{
             let delta=ui.input(|i|i.events.iter().map(|e|match e{
@@ -399,6 +403,26 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     }
     *zoom=cell;
     offset.y=offset.y.clamp(0.,max_y);
+    if max_y>0. {
+        let track=Rect::from_min_size(pos2(rect.right()+2.,top),vec2(8.,viewport));
+        let response=ui.interact(track.expand2(vec2(2.,0.)),key.with("vertical"),Sense::click_and_drag());
+        let h=(viewport*viewport/total).max(18.).min(viewport*0.90);
+        let travel=viewport-h;
+        let start=top+travel*offset.y/max_y;
+        let grip=key.with("vertical_grip");
+        if response.is_pointer_button_down_on() && let Some(q)=response.interact_pointer_pos(){
+            let press=ui.input(|i|i.pointer.press_origin()).unwrap_or(q);
+            if ui.input(|i|i.pointer.any_pressed()) || response.drag_started(){
+                let anchor=if (start..=start+h).contains(&press.y){press.y-start}else{h*0.5};
+                ui.data_mut(|d|d.insert_temp(grip,anchor));
+            }
+            let anchor=ui.data(|d|d.get_temp::<f32>(grip)).unwrap_or(h*0.5);
+            offset.y=((q.y-top-anchor)/travel).clamp(0.,1.)*max_y;
+        }
+        let thumb=Rect::from_min_size(pos2(track.left(),top+travel*offset.y/max_y),vec2(track.width(),h));
+        ui.painter().rect_filled(track,3.,T.header);
+        ui.painter().rect_filled(thumb,3.,if response.hovered()||response.dragged(){T.text}else{T.text_dim});
+    }
     if timed && ui.data(|d|d.get_temp::<u32>(key.with("last")))!=Some(*frame){
         let x=(*frame as f32-0.5)*cell;
         if !fit && (x<offset.x || x>offset.x+width){offset.x=x-width*0.25;}
@@ -408,7 +432,7 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         bar.spacing_mut().slider_width=bar.available_width()-4.;
         let low=(-width).min(offset.x);
         let high=(cell*count as f32).max(offset.x);
-        bar.add(egui::Slider::new(&mut offset.x,low..=high).show_value(false)).on_hover_text("Pan · Ctrl+wheel · Shift+wheel for layers");
+        bar.add(egui::Slider::new(&mut offset.x,low..=high).show_value(false)).on_hover_text("Ctrl+wheel to pan · Alt+wheel to zoom · Wheel to scroll layers");
     }
     ui.data_mut(|d|d.insert_temp(key,offset));
     let x=|f:u32|split+(f as f32-0.5)*cell-offset.x;
