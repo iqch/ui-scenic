@@ -83,7 +83,8 @@ fn align(k:&mut crate::motion::ScalarKey,kind:u8){
 }
 fn catalog(l:&Animation,f:u32)->Vec<(String,f32)>{
             let mut catalog=l.defaults.clone();
-            for (name,c) in &l.scalar_channels {catalog.entry(name.clone()).or_insert_with(||c.sample(f).unwrap_or(0.));}
+            catalog.retain(|name,_|l.scalar_channels.get(name).is_some_and(|c|!c.keys.is_empty()));
+            for (name,c) in &l.scalar_channels {if !c.keys.is_empty(){catalog.entry(name.clone()).or_insert_with(||c.sample(f).unwrap_or(0.));}}
             let mut items:Vec<_>=catalog.into_iter().collect();
             items.sort_by_key(|(name,_)|!name.contains("/transform/"));
             items

@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R29'
-$commitMessage = 'UI-R29: Move layer actions into ruler and remove timeline footer'
+$revision = 'UI-R30'
+$commitMessage = 'UI-R30: Hide channels without keys in Motion Editor'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
