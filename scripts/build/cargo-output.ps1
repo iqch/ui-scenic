@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R23'
-$commitMessage = 'UI-R23: Per-key tangents, timing regions and fractional FPS'
+$revision = 'UI-R24'
+$commitMessage = 'UI-R24: Bracketed region labels above frame rulers'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

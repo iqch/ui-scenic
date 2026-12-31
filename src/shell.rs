@@ -367,8 +367,9 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     let (rect,r)=ui.allocate_exact_size(vec2(size.x,height),Sense::click_and_drag());
     let split=rect.left()+left;
     let row=28.;
-    let top=rect.top()+24.;
-    let max_y=(s.layers.len() as f32*row+24.-height).max(0.);
+    let strip=motion.as_ref().map_or(0.,|t|crate::motion_editor::band_height(&t.bands,height-24.));
+    let top=rect.top()+24.+strip;
+    let max_y=(s.layers.len() as f32*row+24.+strip-height).max(0.);
     if motion.as_ref().is_some_and(|t|t.reveal){offset.y=max_y;}
     if r.hovered(){
         let wheel=ui.input(|i|i.smooth_scroll_delta);
@@ -531,7 +532,7 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     if timed{
         let ruler=p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(split,rect.top()),rect.max)));
         if let Some(t)=motion.as_ref(){
-            crate::motion_editor::paint_bands(&ruler,Rect::from_min_max(pos2(split,rect.top()),rect.max),&t.bands,|f|split+(f-0.5)*cell-offset.x,cell*0.5);
+            crate::motion_editor::paint_bands(&ruler,Rect::from_min_max(pos2(split,rect.top()),pos2(rect.right(),rect.top()+strip)),&t.bands,|f|split+(f-0.5)*cell-offset.x,cell*0.5);
         }
         let stride=if cell<8.{10}else{5};
         for f in lo..=hi{

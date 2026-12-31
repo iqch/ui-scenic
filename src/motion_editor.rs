@@ -27,26 +27,50 @@ pub fn show_filtered_channels<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,f
     editor(ui,layer,frame,frames,Some(choices),Some(id),&[]);
 }
 #[derive(Clone)]
-pub struct Band {pub start:f32,pub end:f32,pub locked:bool,pub color:[u8;3],pub name:String}
+pub struct Band {pub hidden:bool,pub open_start:bool,pub open_end:bool,pub start:f32,pub end:f32,pub locked:bool,pub color:[u8;3],pub name:String}
 fn protected(bands:&[Band],t:f32)->bool{bands.iter().any(|b|b.locked && b.start<=t && t<=b.end)}
 pub fn show_regions<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:&ChannelChoices,id:egui::Id,bands:&[Band]){
     editor(ui,layer,frame,frames,Some(choices),Some(id),bands);
 }
+pub(crate) fn band_height(bands:&[Band],available:f32)->f32{
+    let count=bands.iter().filter(|b|!b.hidden).count().min(3);
+    (count as f32*17.).min((available*0.34).max(0.))
+}
 pub(crate) fn paint_bands(p:&egui::Painter,area:Rect,bands:&[Band],x:impl Fn(f32)->f32,half:f32){
+    if area.width()<10. || area.height()<1.{return}
     let p=p.with_clip_rect(p.clip_rect().intersect(area));
-    for (i,b) in bands.iter().enumerate(){
-        let left=(x(b.start)-half).max(area.left());
-        let right=(x(b.end)+half).min(area.right());
-        if right<=left{continue}
-        let [r,g,blue]=b.color;
-        let color=C::from_rgb(r,g,blue);
-        let rect=Rect::from_min_max(pos2(left,area.top()),pos2(right,area.bottom()));
-        p.rect_filled(rect,0.,C::from_rgba_unmultiplied(r,g,blue,if b.locked{42}else{21}));
-        let y=area.top()+1.+(i%4) as f32*2.;
-        p.line_segment([pos2(left,y),pos2(right,y)],Stroke::new(2.,color));
-        if right-left>32.{
-            p.with_clip_rect(p.clip_rect().intersect(rect)).text(pos2(left+3.,area.bottom()-2.-(i%4) as f32*13.),egui::Align2::LEFT_BOTTOM,format!("{}{}",if b.locked{"[L] "}else{""},b.name),egui::FontId::proportional(11.),color);
+    let mut visible:Vec<_>=bands.iter().filter(|b|!b.hidden && x(b.end)+half>=area.left() && x(b.start)-half<=area.right()).collect();
+    visible.sort_by(|a,b|a.start.total_cmp(&b.start));
+    let mut ends=Vec::<f32>::new();
+    let mut layout=Vec::new();
+    for b in visible{
+        let left=x(b.start)-half;
+        let right=x(b.end)+half;
+        let color=C::from_rgb(b.color[0],b.color[1],b.color[2]);
+        let text=p.layout_no_wrap(b.name.clone(),egui::FontId::proportional(11.),color);
+        let pos=(left+7.).clamp(area.left()+1.,(area.right()-text.size().x-2.).max(area.left()+1.));
+        let pos=if right-left<text.size().x+14. {
+            if right+text.size().x+4.<area.right(){right+4.}
+            else if left-text.size().x-4.>area.left(){left-text.size().x-4.}
+            else{pos}
+        }else{pos};
+        let lane=ends.iter().position(|end|*end+4.<left.min(pos)).unwrap_or(ends.len());
+        if lane==ends.len(){ends.push(0.);}
+        ends[lane]=right.max(pos+text.size().x);
+        layout.push((b,left,right,pos,color,text,lane));
+    }
+    let step=(area.height()/ends.len().max(1) as f32).min(17.);
+    for (b,left,right,pos,color,text,lane) in layout{
+        let y=area.top()+(lane as f32+0.5)*step;
+        let h=(step*0.38).min(6.);
+        let stroke=Stroke::new(1.6,color);
+        let hook=((right-left)*0.35).clamp(1.,5.);
+        for (edge,dir,open) in [(left,1.,b.open_start),(right,-1.,b.open_end)]{
+            if open || edge<area.left()-6. || edge>area.right()+6.{continue}
+            p.vline(edge,y-h..=y+h,stroke);
+            for yy in [y-h,y+h]{p.line_segment([pos2(edge,yy),pos2(edge+dir*hook,yy)],stroke);}
         }
+        p.galley(pos2(pos,y-text.size().y*0.5),text,color);
     }
 }
 fn align(k:&mut crate::motion::ScalarKey,kind:u8){
@@ -408,7 +432,8 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     let (rect,_)=ui.allocate_exact_size(ui.available_size().max(vec2(1.,1.)),Sense::hover());
     let res=ui.interact(rect,id.with("graph_canvas"),Sense::click_and_drag());
     if rect.width()<120.||rect.height()<75.{return}
-    let r=Rect::from_min_max(rect.min+vec2(54.,42.),rect.max-vec2(10.,8.));
+    let strip=band_height(bands,rect.height()-42.);
+    let r=Rect::from_min_max(rect.min+vec2(54.,42.+strip),rect.max-vec2(10.,8.));
     let view_id=id.with("viewport");
     let mut stored=ui.data(|d|d.get_temp::<[f32;4]>(view_id));
     let shortcuts=ui.is_enabled() && (res.has_focus() || !ui.ctx().egui_wants_keyboard_input());
@@ -475,7 +500,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     let ruler=p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(r.left(),rect.top()),pos2(r.right(),r.bottom()))));
     let first=start.ceil().max(1.) as u32;
     let last=end.floor().min(frames as f32) as u32;
-    let tick_top=rect.top()+24.;
+    let tick_top=rect.top()+strip+24.;
     for f in (first.next_multiple_of(stride)..=last).step_by(stride as usize){
         let q=pt(f as f32,hi);
         p.line_segment([q,pt(f as f32,lo)],Stroke::new(1.,T.separator));
@@ -483,7 +508,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         ruler.vline(q.x,tick_top-4. ..=tick_top,Stroke::new(1.,T.text_dim));
     }
     let gp=p.with_clip_rect(r.intersect(ui.clip_rect()));
-    paint_bands(&gp,r,bands,|t|pt(t,lo).x,0.5_f32.max(r.width()/span*0.025));
+    paint_bands(&ruler,Rect::from_min_max(pos2(r.left(),rect.top()),pos2(r.right(),rect.top()+strip)),bands,|t|pt(t,lo).x,(r.width()/span*0.5).clamp(3.,10.));
     let pointer=res.interact_pointer_pos().or_else(||res.hover_pos());
     let probe=if res.drag_started(){ui.input(|i|i.pointer.press_origin()).or(pointer)}else{pointer};
     let mut hit=None;let mut best=8.;
