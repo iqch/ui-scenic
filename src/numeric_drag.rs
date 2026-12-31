@@ -60,11 +60,25 @@ impl<N: Numeric> Widget for DragValue<'_, N> {
         }
         let m = ui.input(|i| i.modifiers);
         let factor = (if m.ctrl { 4.0 } else { 1.0 }) * (if m.alt { 0.25 } else { 1.0 });
-        let mut drag = egui::DragValue::new(&mut *self.value).range(self.range)
-            .prefix(self.prefix).suffix(self.suffix).speed(self.speed * factor);
-        if let Some(n) = self.decimals { drag = drag.max_decimals(n); }
-        let response = ui.scope(|ui| ui.add(drag)).inner;
-        if response.clicked_by(egui::PointerButton::Primary) || response.gained_focus() {
+        // Own the interaction: native DragValue can switch to its own text editor.
+        // A click-and-drag button keeps secondary clicks available to callers.
+        let value = self.value.to_f64();
+        let number = if let Some(n) = self.decimals { format!("{value:.n$}") }
+            else if N::INTEGRAL { format!("{value:.0}") }
+            else { format!("{value:.3}").trim_end_matches('0').trim_end_matches('.').to_owned() };
+        let mut response = ui.add(egui::Button::new(format!("{}{}{}", self.prefix, number, self.suffix))
+            .sense(egui::Sense::click_and_drag()));
+        let drag_id = id.with("drag_accumulator");
+        if response.dragged_by(egui::PointerButton::Primary) && !self.range.is_empty() {
+            let delta = ui.input(|i| i.pointer.delta());
+            let previous = ui.data(|d| d.get_temp::<f64>(drag_id)).unwrap_or(value);
+            let next = (previous + f64::from(delta.x - delta.y) * self.speed * factor)
+                .clamp(*self.range.start(), *self.range.end());
+            ui.data_mut(|d| d.insert_temp(drag_id, next));
+            let next = N::from_f64(if N::INTEGRAL { next.round() } else { next });
+            if next.to_f64() != value { *self.value = next; response.mark_changed(); }
+        } else { ui.data_mut(|d| d.remove::<f64>(drag_id)); }
+        if response.clicked_by(egui::PointerButton::Primary) {
             response.surrender_focus();
             ui.data_mut(|d| d.insert_temp(id, (String::new(), response.rect.width())));
             ui.memory_mut(|m| m.request_focus(id));

@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R42'
-$commitMessage = 'UI-R42: Shared numeric draft editing'
+$revision = 'UI-R43'
+$commitMessage = 'UI-R43: Restore numeric property context menus'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
