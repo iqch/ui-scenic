@@ -245,7 +245,8 @@ impl<D:Clone> Workspace<D>{
                     });
                     let layer_names:Vec<_>=scene.layers.iter().enumerate().filter(|(i,_)|*i!=t.layer).map(|(_,l)|l.name.clone()).collect();
                     let layer=&mut scene.layers[t.layer];
-                    let title=format!("Layer : {}",layer.name);
+                    let classic_key=self.tween_policy==TweenPolicy::ClassicAndMotion && layer.keys.get(&t.frame).is_some_and(|k|k.tween && k.motion.is_none());
+                    let title=if classic_key {format!("● Layer : {}",layer.name)}else{format!("Layer : {}",layer.name)};
                     theme::section(ui,"layer",theme::Section::Rule,&title,None,|ui|{
                         ui.horizontal(|ui|{
                             ui.spacing_mut().item_spacing.x=3.;

@@ -184,3 +184,33 @@ pub fn set_property_key(curve: &mut ScalarCurve, frame:u32, value:f32, discrete:
     key.value=value;
     if discrete {key.interpolation=Interpolation::Hold;}
 }
+
+/// Shared property indication, independent of application-specific curve types.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PropertyState { #[default] Constant, Extrapolated, Interpolated, Key }
+impl PropertyState {
+    pub fn from_times(motion:bool, time:f32, times:impl IntoIterator<Item=f32>)->Self {
+        if !motion || !time.is_finite(){return Self::Constant;}
+        let mut lo=f32::INFINITY; let mut hi=f32::NEG_INFINITY;
+        for t in times {if t==time{return Self::Key;} lo=lo.min(t);hi=hi.max(t);}
+        if lo>hi {Self::Constant} else if time<lo || time>hi {Self::Extrapolated} else {Self::Interpolated}
+    }
+    pub fn color(self)->Option<egui::Color32>{
+        let rgb=match self {Self::Constant=>return None,Self::Key=>[40,86,56],Self::Interpolated=>[101,85,29],Self::Extrapolated=>[80,52,99]};
+        Some(egui::Color32::from_rgb(rgb[0],rgb[1],rgb[2]))
+    }
+}
+impl ScalarCurve {
+    pub fn property_state(&self,motion:bool,time:f32)->PropertyState {
+        PropertyState::from_times(motion,time,self.keys.times().map(|t|t.get()))
+    }
+}
+/// Apply the shared background to a numeric, boolean or color property widget.
+pub fn property_widget<R>(ui:&mut egui::Ui,state:PropertyState,draw:impl FnOnce(&mut egui::Ui)->R)->R {
+    let Some(color)=state.color() else{return draw(ui)};
+    ui.scope(|ui|{
+        let w=&mut ui.visuals_mut().widgets;
+        for v in [&mut w.inactive,&mut w.hovered,&mut w.active,&mut w.open]{v.bg_fill=color;v.weak_bg_fill=color;}
+        draw(ui)
+    }).inner
+}

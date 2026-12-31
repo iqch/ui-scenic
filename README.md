@@ -1,4 +1,4 @@
-# ui-scenic · UI-R36
+# ui-scenic · UI-R38
 
 Общий каркас Any Crafts для egui 0.37. Пакет ui-scenic, импорт ui_scenic. Зависимость потребителя в Cargo.toml
 
@@ -129,5 +129,12 @@ Explicit Set Key context menu for supported animated properties.
 Compact Motion Editor channel list, no inline value fields, draggable divider.
 
 
-### UI-R36
+### UI-R37
 Preserve the final deleted scalar key as a serialized constant without an animation key.
+
+## UI-R37
+
+Channel rows no longer have key buttons; keyed names use heavier text, overflow is ellipsized, and full names appear in tooltips. Interpolation applies only to selected keys; Same for all and Ease presets are removed.
+
+### UI-R38
+Shared `motion::PropertyState`, `ScalarCurve::property_state`, and `motion::property_widget`. Applications with independent curve types can use `PropertyState::from_times`. Classic tween key marker in Workspace layer heading. For multi-component controls use the maximum state (key, interpolation, extrapolation, constant).

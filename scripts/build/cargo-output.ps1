@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R36'
-$commitMessage = 'UI-R36: Preserve final deleted key value'
+$revision = 'UI-R38'
+$commitMessage = 'UI-R38: Shared property animation indication'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
