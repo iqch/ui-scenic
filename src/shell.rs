@@ -275,9 +275,9 @@ impl<D:Clone> Workspace<D>{
                         ui.separator();
                         ui.label("Zoom");
                         ui.spacing_mut().slider_width=(ui.available_width()-78.).clamp(40.,100.);
-                        ui.add(egui::Slider::new(&mut t.cell,4.0..=48.).show_value(false));
+                        ui.add(egui::Slider::new(&mut t.cell,0.0001..=96.).logarithmic(true).show_value(false));
                     }
-                    timeline_body(&mut body,scene,&mut t.layer,&mut t.frame,t.cell,timed,Some(ui));
+                    timeline_body(&mut body,scene,&mut t.layer,&mut t.frame,&mut t.cell,timed,Some(ui));
                 });
             }
         });
@@ -323,7 +323,10 @@ pub fn stage(ui:&mut Ui,size:[u32;2],pan:&mut egui::Vec2,zoom:&mut f32)->Option<
 }
 
 pub fn timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:f32,timed:bool){
-    timeline_body(ui,s,active,frame,cell,timed,None);
+    let id=ui.scope_id().with("timeline_zoom");
+    let mut zoom=ui.data(|d|d.get_temp::<f32>(id)).unwrap_or(cell);
+    timeline_body(ui,s,active,frame,&mut zoom,timed,None);
+    ui.data_mut(|d|d.insert_temp(id,zoom));
 }
 
 /// Optional host-owned motion tracks. No structural keys are generated.
@@ -345,50 +348,67 @@ pub fn motion_timeline<D>(ui:&mut Ui,footer:&mut Ui,s:&mut Scene<D>,active:&mut 
     footer.separator();
     footer.label("Zoom");
     footer.spacing_mut().slider_width=(footer.available_width()-78.).clamp(40.,100.);
-    footer.add(egui::Slider::new(cell,4.0..=48.).show_value(false));
-    timeline_impl(ui,s,active,frame,*cell,true,Some(footer),Some(tracks));
+    footer.add(egui::Slider::new(cell,0.0001..=96.).logarithmic(true).show_value(false));
+    timeline_impl(ui,s,active,frame,cell,true,Some(footer),Some(tracks));
 }
 
-fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:f32,timed:bool,footer:Option<&mut Ui>){
+fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,timed:bool,footer:Option<&mut Ui>){
     timeline_impl(ui,s,active,frame,cell,timed,footer,None);
 }
 
-fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:f32,timed:bool,footer:Option<&mut Ui>,mut motion:Option<&mut MotionTracks>){
+fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,timed:bool,footer:Option<&mut Ui>,mut motion:Option<&mut MotionTracks>){
     let count=s.frames.max(1);
-    let cell=cell.clamp(4.,48.);
+    let zoom=cell;
+    let mut cell=(*zoom).clamp(0.0001,96.);
     let key=ui.scope_id().with("scroll");
     let mut offset=ui.data(|d|d.get_temp::<egui::Vec2>(key)).unwrap_or_default();
     let size=ui.available_size().max(egui::Vec2::ZERO);
     if size.y<30.||size.x<80.{return}
     let left=if timed{(size.x*0.35).clamp(140.,285.).min(size.x*0.65)}else{size.x};
-    let max_x=if timed{(cell*count as f32-size.x+left).max(0.)}else{0.};
-    let height=if footer.is_none() && max_x>0.{(size.y-30.).max(0.)}else{size.y};
-    let (rect,r)=ui.allocate_exact_size(vec2(size.x,height),Sense::click_and_drag());
+    let width=size.x-left;
+    let (rect,r)=ui.allocate_exact_size(size,Sense::click_and_drag());
     let split=rect.left()+left;
     let row=28.;
-    let strip=motion.as_ref().map_or(0.,|t|crate::motion_editor::band_height(&t.bands,height-24.));
-    let top=rect.top()+24.+strip;
-    let max_y=(s.layers.len() as f32*row+24.+strip-height).max(0.);
+    let top=rect.top()+if timed{24.}else{0.};
+    let max_y=(s.layers.len() as f32*row+top-rect.bottom()).max(0.);
     if motion.as_ref().is_some_and(|t|t.reveal){offset.y=max_y;}
-    if r.hovered(){
+    let fit=timed && ui.is_enabled() && !ui.ctx().egui_wants_keyboard_input() &&
+        ui.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Home)||i.consume_key(egui::Modifiers::NONE,egui::Key::F));
+    if fit{
+        cell=((width-16.).max(1.)/count as f32).clamp(0.0001,96.);
+        offset.x=(cell*count as f32-width)*0.5;
+    }else if let Some(q)=r.hover_pos(){
         let wheel=ui.input(|i|i.smooth_scroll_delta);
-        offset.x-=wheel.x;
-        if max_y>0.{offset.y-=wheel.y;}else{offset.x-=wheel.y;}
+        let ctrl=ui.input(|i|i.modifiers.ctrl);
+        if !timed || ui.input(|i|i.modifiers.shift){
+            offset.y-=wheel.y+wheel.x;
+        }else if ctrl{
+            let delta=ui.input(|i|i.events.iter().map(|e|match e{
+                egui::Event::MouseWheel{delta,unit,..}=>{
+                    let scale=match unit{egui::MouseWheelUnit::Point=>1.,egui::MouseWheelUnit::Line=>32.,_=>width};
+                    (delta.y+delta.x)*scale
+                },_=>0.
+            }).sum::<f32>());
+            offset.x-=delta;
+        }else{
+            let anchor=(q.x-split).clamp(0.,width);
+            let next=(cell*(wheel.y*0.006).clamp(-2.,2.).exp()).clamp(0.0001,96.);
+            offset.x=(offset.x+anchor)*(next/cell)-anchor-wheel.x;
+            cell=next;
+        }
     }
-    offset.x=offset.x.clamp(0.,max_x);
+    *zoom=cell;
     offset.y=offset.y.clamp(0.,max_y);
     if timed && ui.data(|d|d.get_temp::<u32>(key.with("last")))!=Some(*frame){
         let x=(*frame as f32-0.5)*cell;
-        if x<offset.x || x>offset.x+size.x-left{offset.x=(x-(size.x-left)*0.25).clamp(0.,max_x);}
+        if !fit && (x<offset.x || x>offset.x+width){offset.x=x-width*0.25;}
         ui.data_mut(|d|d.insert_temp(key.with("last"),*frame));
     }
-    if max_x>0.{
-        let bar=footer.unwrap_or(&mut *ui);
-        let width=bar.available_width()-4.;
-        if width>=24.{
-            bar.spacing_mut().slider_width=width;
-            bar.add(egui::Slider::new(&mut offset.x,0.0..=max_x).show_value(false)).on_hover_text("Scroll timeline");
-        }
+    if let Some(bar)=footer && timed && bar.available_width()>30.{
+        bar.spacing_mut().slider_width=bar.available_width()-4.;
+        let low=(-width).min(offset.x);
+        let high=(cell*count as f32).max(offset.x);
+        bar.add(egui::Slider::new(&mut offset.x,low..=high).show_value(false)).on_hover_text("Pan · Ctrl+wheel · Shift+wheel for layers");
     }
     ui.data_mut(|d|d.insert_temp(key,offset));
     let x=|f:u32|split+(f as f32-0.5)*cell-offset.x;
@@ -410,7 +430,7 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         if r.drag_started() && let Some(q)=ui.input(|i|i.pointer.press_origin()) && q.x>=split && q.y>=top {
             let i=((q.y-top+offset.y)/row) as usize;
             let f=at(q.x);
-            if t.times.get(i).is_some_and(|v|v.contains(&f)) && s.layers.get(i).is_some_and(|l|!l.locked){
+            if (q.x-x(f)).abs()<=6. && t.times.get(i).is_some_and(|v|v.contains(&f)) && s.layers.get(i).is_some_and(|l|!l.locked){
                 note=Some((i,f));*active=i;
                 ui.data_mut(|d|d.insert_temp(notes,(i,f)));
             }
@@ -456,13 +476,15 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         }
     }
     let p=ui.painter_at(rect);
-    p.text(rect.left_top()+vec2(5.,12.),egui::Align2::LEFT_CENTER,"Layers",egui::FontId::proportional(13.),T.text);
+
+    p.hline(rect.x_range(),top,Stroke::new(1.,C::from_gray(65)));
     let rows=p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(rect.left(),top),rect.max)));
     let tracks=rows.with_clip_rect(rows.clip_rect().intersect(Rect::from_min_max(pos2(split,top),rect.max)));
     let names:Vec<_>=s.layers.iter().map(|l|l.name.clone()).collect();
     for (i,l) in s.layers.iter_mut().enumerate(){
         let y=top+(i as f32+0.5)*row-offset.y;
         if y<top-14.{continue}if y>rect.bottom()+14.{break}
+        rows.hline(rect.x_range(),y+14.,Stroke::new(1.,C::from_gray(65)));
         let header=layer_header(l.header_color,i==*active);
         rows.rect_filled(Rect::from_min_max(pos2(rect.left(),y-13.),pos2(split,y+13.)),0.,header);
         rows.rect_filled(Rect::from_min_size(pos2(rect.left(),y-13.),vec2(4.,26.)),0.,T.span);
@@ -502,10 +524,10 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         if timed{
             if let Some(t)=motion.as_ref(){
                 if let Some(times)=t.times.get(i){
-                    let fill=if !l.visible{T.span_empty}else if times.is_empty(){T.span}else{T.tween_motion};
-                    tracks.rect_filled(Rect::from_min_max(pos2(x(1)-cell/2.,y-11.),pos2(x(count)+cell/2.,y+11.)),0.,fill);
-                    for f in lo..=hi{tracks.vline(x(f)-cell/2.,y-11. ..=y+11.,Stroke::new(1.,C::from_black_alpha(45)));}
-                    for &f in times.range(lo..=hi){tracks.circle_filled(pos2(x(f),y),(cell*0.38).min(4.),if l.visible{T.ink}else{T.text});}
+                    let fill=if times.is_empty(){T.span}else{T.tween_motion};
+                    tracks.rect_filled(Rect::from_min_max(pos2(x(1)-cell/2.,y-11.),pos2(x(count)+cell/2.,y+11.)),0.,if l.visible{fill}else{fill.gamma_multiply(0.67)});
+                    if cell>=3.{for f in lo..=hi{tracks.vline(x(f)-cell/2.,y-11. ..=y+11.,Stroke::new(1.,C::from_black_alpha(45)));}}
+                    for &f in times.range(lo..=hi){tracks.circle_filled(pos2(x(f),y),(cell*0.38).clamp(1.,4.),if l.visible{T.ink}else{T.text});}
                 }
                 continue;
             }
@@ -514,13 +536,13 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             while let Some((&f,k))=keys.next(){
                 if f>hi{break}
                 let end=keys.peek().map_or(x(count)+cell/2.,|entry|x(*entry.0)-cell/2.).min(x(count)+cell/2.);
-                let fill=if !l.visible{T.span_empty}else if k.tween && k.motion.is_some(){T.tween_motion}else if k.tween{T.tween_shape}else{T.span};
-                tracks.rect_filled(Rect::from_min_max(pos2(x(f)-cell/2.,y-11.),pos2(end,y+11.)),0.,fill);
+                let fill=if k.tween && k.motion.is_some(){T.tween_motion}else if k.tween{T.tween_shape}else{T.span};
+                tracks.rect_filled(Rect::from_min_max(pos2(x(f)-cell/2.,y-11.),pos2(end,y+11.)),0.,if l.visible{fill}else{fill.gamma_multiply(0.67)});
             }
-            for f in lo..=hi{
+            if cell>=3.{for f in lo..=hi{
                 let edge=x(f)-cell/2.;
                 tracks.vline(edge,y-11. ..=y+11.,Stroke::new(1.,C::from_black_alpha(45)));
-            }
+            }}
             for c in l.animation.scalar_channels.values(){
                 for &t in c.keys.times(){
                     let f=t.get();
@@ -531,7 +553,7 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
                 }
             }
             for (&f,_) in l.keys.range(lo..=hi){
-                let radius=(cell*0.38).min(4.);
+                let radius=(cell*0.38).clamp(1.,4.);
                 let center=pos2(x(f),y);
                 tracks.circle_filled(center,radius,if l.visible{T.ink}else{T.text});
             }
@@ -539,15 +561,24 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     }
     if timed{
         let ruler=p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(split,rect.top()),rect.max)));
-        if let Some(t)=motion.as_ref(){
-            crate::motion_editor::paint_bands(&ruler,Rect::from_min_max(pos2(split,rect.top()),pos2(rect.right(),rect.top()+strip)),&t.bands,|f|split+(f-0.5)*cell-offset.x,cell*0.5);
-        }
-        let stride=if cell<8.{10}else{5};
-        for f in lo..=hi{
-            if f%stride==0 || f==1{
-                ruler.text(pos2(x(f),top-12.),egui::Align2::CENTER_CENTER,f.to_string(),theme::font(theme::Type::Caption),T.text_dim);
-                ruler.vline(x(f),top-4. ..=top,Stroke::new(1.,T.text_dim));
+        let stride=if cell>=8.{5_i64}else{
+            let mut n=10_i64;
+            while (n as f32)*cell<56.{n*=2;}
+            n
+        };
+        let begin=(offset.x/cell).floor() as i64;
+        let end=((offset.x+width)/cell).ceil() as i64+1;
+        let minor=if cell>=5.{1}else{stride/5};
+        for f in (begin.div_euclid(minor)*minor..=end).step_by(minor as usize){
+            let px=split+(f as f32-0.5)*cell-offset.x;
+            let major=f%stride==0;
+            if major || (f==1 && cell>=25.){
+                ruler.text(pos2(px,top-10.),egui::Align2::CENTER_CENTER,f.to_string(),theme::font(theme::Type::Caption),T.text_dim);
             }
+            ruler.vline(px,(top-if major{5.}else{2.})..=top,Stroke::new(1.,T.text_dim));
+        }
+        if let Some(t)=motion.as_ref(){
+            crate::motion_editor::paint_bands(&ruler,Rect::from_min_max(pos2(split,rect.top()),pos2(rect.right(),top)),&t.bands,|f|split+(f-0.5)*cell-offset.x,cell*0.5);
         }
         let cx=x(*frame);
         ruler.vline(cx,top..=rect.bottom(),Stroke::new(1.5,T.playhead));

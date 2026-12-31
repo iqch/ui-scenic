@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R25'
-$commitMessage = 'UI-R25: Allow keys beyond scene duration and expose transform channels'
+$revision = 'UI-R26'
+$commitMessage = 'UI-R26: Timeline navigation, layer separators and inline region labels'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
