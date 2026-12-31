@@ -258,10 +258,10 @@ impl<D:Clone> Workspace<D>{
                 ui.push_id(t.layer,|ui|motion_editor::show(ui,&mut scene.layers[t.layer],&mut t.frame,scene.frames));
             }else{
                 let rect=ui.available_rect_before_wrap();
-                let bottom=(rect.bottom()-33.).max(rect.top());
-                let mut body=pane(ui,"tracks",Rect::from_min_max(rect.min,pos2(rect.right(),bottom)));
-                let mut footer=pane(ui,"footer",Rect::from_min_max(pos2(rect.left(),bottom),rect.max));
-                footer.horizontal(|ui|{
+                let mut body=pane(ui,"tracks",rect);
+                let mut tools=pane(ui,"track_actions",Rect::from_min_size(rect.min,vec2(rect.width().min(160.),28.)));
+                tools.horizontal(|ui|{
+                    ui.spacing_mut().item_spacing.x=2.;
                     if icons::button(ui,"plus","New layer",false){
                         t.layer=scene.layers.len();let name=scenic::unique_name("Layer_1",|n|scene.layers.iter().any(|l|l.name==n));scene.layers.push(Layer::new(name,host.new_layer()));
                     }
@@ -270,13 +270,7 @@ impl<D:Clone> Workspace<D>{
                     }
                     if icons::button(ui,"up","Move layer up",false)&&t.layer>0{scene.layers.swap(t.layer,t.layer-1);t.layer-=1;}
                     if icons::button(ui,"chevron-down","Move layer down",false)&&t.layer+1<scene.layers.len(){scene.layers.swap(t.layer,t.layer+1);t.layer+=1;}
-                    if timed{
-                        ui.separator();
-                        ui.label("Zoom");
-                        ui.spacing_mut().slider_width=(ui.available_width()-78.).clamp(40.,100.);
-                        ui.add(egui::Slider::new(&mut t.cell,0.0001..=96.).logarithmic(true).show_value(false));
-                    }
-                    timeline_body(&mut body,scene,&mut t.layer,&mut t.frame,&mut t.cell,timed,Some(ui));
+                    timeline_body(&mut body,scene,&mut t.layer,&mut t.frame,&mut t.cell,timed,true);
                 });
             }
         });
@@ -324,7 +318,7 @@ pub fn stage(ui:&mut Ui,size:[u32;2],pan:&mut egui::Vec2,zoom:&mut f32)->Option<
 pub fn timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:f32,timed:bool){
     let id=ui.scope_id().with("timeline_zoom");
     let mut zoom=ui.data(|d|d.get_temp::<f32>(id)).unwrap_or(cell);
-    timeline_body(ui,s,active,frame,&mut zoom,timed,None);
+    timeline_body(ui,s,active,frame,&mut zoom,timed,false);
     ui.data_mut(|d|d.insert_temp(id,zoom));
 }
 
@@ -342,20 +336,16 @@ pub struct MotionTracks {
     pub reveal:bool,
 }
 
-/// Standard tracks with the scrollbar following the host controls and zoom.
-pub fn motion_timeline<D>(ui:&mut Ui,footer:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,tracks:&mut MotionTracks){
-    footer.separator();
-    footer.label("Zoom");
-    footer.spacing_mut().slider_width=(footer.available_width()-78.).clamp(40.,100.);
-    footer.add(egui::Slider::new(cell,0.0001..=96.).logarithmic(true).show_value(false));
-    timeline_impl(ui,s,active,frame,cell,true,Some(footer),Some(tracks));
+/// The host places track actions in the left side of the ruler.
+pub fn motion_timeline<D>(ui:&mut Ui,_tools:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,tracks:&mut MotionTracks){
+    timeline_impl(ui,s,active,frame,cell,true,true,Some(tracks));
 }
 
-fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,timed:bool,footer:Option<&mut Ui>){
-    timeline_impl(ui,s,active,frame,cell,timed,footer,None);
+fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,timed:bool,tools:bool){
+    timeline_impl(ui,s,active,frame,cell,timed,tools,None);
 }
 
-fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,timed:bool,footer:Option<&mut Ui>,mut motion:Option<&mut MotionTracks>){
+fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,timed:bool,tools:bool,mut motion:Option<&mut MotionTracks>){
     let count=s.frames.max(1);
     let zoom=cell;
     let mut cell=(*zoom).clamp(0.0001,96.);
@@ -364,17 +354,23 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     let size=ui.available_size().max(egui::Vec2::ZERO);
     if size.y<30.||size.x<80.{return}
     let row=28.;
-    let header_h=if timed{24.}else{0.};
+    let header_h=if tools{28.}else if timed{24.}else{0.};
     let total=s.layers.len() as f32*row;
     let viewport=size.y-header_h;
     let max_y=(total-viewport).max(0.);
     let gutter=if max_y>0.{12.}else{0.};
     let size=vec2(size.x-gutter,size.y);
-    let left=if timed{(size.x*0.35).clamp(140.,285.).min(size.x*0.65)}else{size.x};
+    let left=if timed{(size.x*0.35).clamp(160.,285.).min(size.x-1.)}else{size.x};
     let width=size.x-left;
-    let (rect,r)=ui.allocate_exact_size(size,Sense::click_and_drag());
+    let (rect,_)=ui.allocate_exact_size(size,Sense::hover());
     let split=rect.left()+left;
     let top=rect.top()+header_h;
+    // Keep the action buttons out of the track drag and scrubbing hit areas.
+    let rows_hit=ui.interact(Rect::from_min_max(pos2(rect.left(),top),rect.max),key.with("rows"),Sense::click_and_drag());
+    let r=if timed{
+        let ruler_hit=ui.interact(Rect::from_min_max(pos2(split,rect.top()),pos2(rect.right(),top)),key.with("ruler"),Sense::click_and_drag());
+        if ruler_hit.is_pointer_button_down_on() || ruler_hit.drag_stopped() || ruler_hit.clicked() || (ruler_hit.hovered() && !rows_hit.dragged() && !rows_hit.drag_stopped()){ruler_hit}else{rows_hit}
+    }else{rows_hit};
     if motion.as_ref().is_some_and(|t|t.reveal){offset.y=max_y;}
     let fit=timed && ui.is_enabled() && !ui.ctx().egui_wants_keyboard_input() &&
         ui.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Home)||i.consume_key(egui::Modifiers::NONE,egui::Key::F));
@@ -427,12 +423,6 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         let x=(*frame as f32-0.5)*cell;
         if !fit && (x<offset.x || x>offset.x+width){offset.x=x-width*0.25;}
         ui.data_mut(|d|d.insert_temp(key.with("last"),*frame));
-    }
-    if let Some(bar)=footer && timed && bar.available_width()>30.{
-        bar.spacing_mut().slider_width=bar.available_width()-4.;
-        let low=(-width).min(offset.x);
-        let high=(cell*count as f32).max(offset.x);
-        bar.add(egui::Slider::new(&mut offset.x,low..=high).show_value(false)).on_hover_text("Ctrl+wheel to pan · Alt+wheel to zoom · Wheel to scroll layers");
     }
     ui.data_mut(|d|d.insert_temp(key,offset));
     let x=|f:u32|split+(f as f32-0.5)*cell-offset.x;

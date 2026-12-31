@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R28'
-$commitMessage = 'UI-R28: Layer scrollbar, wheel navigation and compact layer controls'
+$revision = 'UI-R29'
+$commitMessage = 'UI-R29: Move layer actions into ruler and remove timeline footer'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
