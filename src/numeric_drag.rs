@@ -1,21 +1,75 @@
-//! Shared numeric drag fields. Keep egui's text entry, ranges and formatting.
+//! Drag with native precision. Typed input is a separate, commit-only draft.
 use egui::{self, Response, Ui, Widget};
 use egui::emath::Numeric;
 use std::ops::RangeInclusive;
 
-pub struct DragValue<'a> { inner: egui::DragValue<'a>, speed: f64 }
-impl<'a> DragValue<'a> {
-    pub fn new<N: Numeric>(value: &'a mut N) -> Self { Self { inner: egui::DragValue::new(value), speed: 1.0 } }
-    pub fn speed(mut self, speed: impl Into<f64>) -> Self { self.speed = speed.into(); self }
-    pub fn range<N: Numeric>(mut self, range: RangeInclusive<N>) -> Self { self.inner = self.inner.range(range); self }
-    pub fn prefix(mut self, text: impl ToString) -> Self { self.inner = self.inner.prefix(text.to_string()); self }
-    pub fn suffix(mut self, text: impl ToString) -> Self { self.inner = self.inner.suffix(text.to_string()); self }
+pub struct DragValue<'a, N> {
+    value: &'a mut N,
+    speed: f64,
+    range: RangeInclusive<f64>,
+    prefix: String,
+    suffix: String,
+    decimals: Option<usize>,
 }
-impl Widget for DragValue<'_> {
+impl<'a, N: Numeric> DragValue<'a, N> {
+    pub fn new(value: &'a mut N) -> Self {
+        Self { value, speed: 1.0, range: N::MIN.to_f64()..=N::MAX.to_f64(),
+            prefix: String::new(), suffix: String::new(), decimals: None }
+    }
+    pub fn speed(mut self, speed: impl Into<f64>) -> Self { self.speed = speed.into(); self }
+    pub fn range<T: Numeric>(mut self, range: RangeInclusive<T>) -> Self {
+        self.range = range.start().to_f64()..=range.end().to_f64();
+        self
+    }
+    pub fn prefix(mut self, text: impl ToString) -> Self { self.prefix = text.to_string(); self }
+    pub fn suffix(mut self, text: impl ToString) -> Self { self.suffix = text.to_string(); self }
+    pub fn max_decimals(mut self, n: usize) -> Self { self.decimals = Some(n); self }
+}
+
+impl<N: Numeric> Widget for DragValue<'_, N> {
     fn ui(self, ui: &mut Ui) -> Response {
+        let id = ui.next_auto_id().with(("numeric_draft", &self.prefix, &self.suffix));
+        let draft = ui.data(|d| d.get_temp::<(String, f32)>(id));
+        if let Some((mut text, width)) = draft {
+            let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape)) || !ui.is_enabled();
+            let mut committed = false;
+            let field = ui.scope(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut text).id(id)
+                    .hint_text(self.value.to_f64().to_string()).desired_width(width))
+            });
+            if cancel || !field.inner.has_focus() {
+                ui.data_mut(|d| d.remove::<(String, f32)>(id));
+                field.inner.surrender_focus();
+                if !cancel && let Ok(v) = text.trim().replace(',', ".").parse::<f64>()
+                    && v.is_finite() && !self.range.is_empty() {
+                    let v = if N::INTEGRAL { v.round() } else { v };
+                    let next = N::from_f64(v.clamp(*self.range.start(), *self.range.end()));
+                    if next.to_f64() != self.value.to_f64() {
+                        *self.value = next;
+                        committed = true;
+                    }
+                }
+                ui.ctx().request_repaint();
+            } else {
+                ui.data_mut(|d| d.insert_temp(id, (text, width)));
+            }
+            // Text edits alone must not trigger animation or undo.
+            let mut response = if field.inner.changed() { field.response } else { field.inner };
+            if committed { response.mark_changed(); }
+            return response;
+        }
         let m = ui.input(|i| i.modifiers);
         let factor = (if m.ctrl { 4.0 } else { 1.0 }) * (if m.alt { 0.25 } else { 1.0 });
-        let response = self.inner.speed(self.speed * factor).ui(ui);
+        let mut drag = egui::DragValue::new(&mut *self.value).range(self.range)
+            .prefix(self.prefix).suffix(self.suffix).speed(self.speed * factor);
+        if let Some(n) = self.decimals { drag = drag.max_decimals(n); }
+        let response = ui.scope(|ui| ui.add(drag)).inner;
+        if response.clicked_by(egui::PointerButton::Primary) || response.gained_focus() {
+            response.surrender_focus();
+            ui.data_mut(|d| d.insert_temp(id, (String::new(), response.rect.width())));
+            ui.memory_mut(|m| m.request_focus(id));
+            ui.ctx().request_repaint();
+        }
         #[cfg(windows)]
         if response.dragged_by(egui::PointerButton::Primary) { windows::begin(ui); windows::wrap(ui); }
         response

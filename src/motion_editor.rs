@@ -259,7 +259,7 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
             let curve=if selected.is_empty(){base}else{&mut local};
             ui.horizontal(|ui|{
                 if ui.button("Linear").clicked(){curve.0=MotionCurve::default().0;}
-                for (i,v) in curve.0.iter_mut().enumerate(){ui.add(egui::DragValue::new(v).speed(0.01).range(0.0..=1.0).prefix(["X1 ","Y1 ","X2 ","Y2 "][i]));}
+                for (i,v) in curve.0.iter_mut().enumerate(){ui.add(crate::numeric_drag::DragValue::new(v).speed(0.01).range(0.0..=1.0).prefix(["X1 ","Y1 ","X2 ","Y2 "][i]));}
             });
             if !selected.is_empty() {egui::ComboBox::from_id_salt("post_extrapolation").selected_text(match curve.1 {PostExtrapolation::Hold=>"Hold",PostExtrapolation::Slope=>"Slope"}).show_ui(ui,|ui|{
                 ui.selectable_value(&mut curve.1,PostExtrapolation::Hold,"Hold");
@@ -392,13 +392,13 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                                 egui::ComboBox::from_id_salt("choice").width(65.).selected_text(label).show_ui(ui,|ui|{
                                     for (v,label) in items{ui.selectable_value(&mut value,*v as f32,label.as_str());}
                                 });
-                            }else if c.discrete{let mut on=value>=0.5;if ui.checkbox(&mut on,"").changed(){value=if on{1.}else{0.};}}else{ui.add_sized([65.,20.],egui::DragValue::new(&mut value).speed(0.01).max_decimals(6));}
+                            }else if c.discrete{let mut on=value>=0.5;if ui.checkbox(&mut on,"").changed(){value=if on{1.}else{0.};}}else{ui.add_sized([65.,20.],crate::numeric_drag::DragValue::new(&mut value).speed(0.01).max_decimals(6));}
                 if value.is_finite(){k.value=value;}
             }
         }
         if let Some(first)=keys.first().map(|(_,t)|t.get()){
             let mut t=first;
-            if ui.add(egui::DragValue::new(&mut t).range(1.0..=f32::MAX).speed(0.01).prefix("Time ").max_decimals(5)).changed() && t.is_finite(){
+            if ui.add(crate::numeric_drag::DragValue::new(&mut t).range(1.0..=f32::MAX).speed(0.01).prefix("Time ").max_decimals(5)).changed() && t.is_finite(){
                 let source=snapshot(l,&keys);
                 let _=retime(l,&mut keys,&source,t-first,0.,bands);
             }

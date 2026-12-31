@@ -236,10 +236,10 @@ impl<D:Clone> Workspace<D>{
                 ui.push_id((t.id,t.scene,t.layer),|ui|{
                     theme::section(ui,"document",theme::Section::Rule,"Document",None,|ui|{
                         theme::row(ui,"Scene",|ui|{identifier_edit(ui,&mut scene.name,&scene_names);});
-                        theme::row(ui,"Size",|ui|{for (v,label) in doc.size.iter_mut().zip(["W ","H "]){ui.add(egui::DragValue::new(v).prefix(label).range(1..=100000));}});
+                        theme::row(ui,"Size",|ui|{for (v,label) in doc.size.iter_mut().zip(["W ","H "]){ui.add(crate::numeric_drag::DragValue::new(v).prefix(label).range(1..=100000));}});
                         if let Some(rate)=&mut doc.fps{
-                            theme::row(ui,"FPS",|ui|{if ui.add(egui::DragValue::new(rate).speed(0.001).max_decimals(6).range(1.0..=240.0)).changed(){t.clock=None;}});
-                            theme::row(ui,"Length",|ui|{ui.add(egui::DragValue::new(&mut scene.frames).range(1..=100000));});
+                            theme::row(ui,"FPS",|ui|{if ui.add(crate::numeric_drag::DragValue::new(rate).speed(0.001).max_decimals(6).range(1.0..=240.0)).changed(){t.clock=None;}});
+                            theme::row(ui,"Length",|ui|{ui.add(crate::numeric_drag::DragValue::new(&mut scene.frames).range(1..=100000));});
                             t.frame=t.frame.min(scene.frames);
                         }
                     });
