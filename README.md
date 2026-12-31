@@ -138,3 +138,7 @@ Color properties use an inline picker opened by primary click, independent of th
 
 ### UI-R50
 Use the native layer color picker for channel colors. Animation context menus have a separate popup identity.
+
+### UI-R51
+
+В общем числовом поле DragValue колесо под указателем меняет значение с шагом speed. Ctrl увеличивает шаг в 4 раза, Alt уменьшает в 4 раза. Дробные шаги целых полей накапливаются до округления. При достижении границы диапазона поле сохраняет значение и не передаёт прокрутку панели. Во время текстового ввода колесо число не меняет. Изменение передаётся через Response::changed() по тем же правилам, что и перетаскивание.

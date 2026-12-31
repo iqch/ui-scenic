@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R50'
-$commitMessage = 'UI-R50: Reuse native color picker and separate animation popup identity'
+$revision = 'UI-R51'
+$commitMessage = 'UI-R51: Handle mouse wheel on shared numeric fields'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

@@ -78,6 +78,49 @@ impl<N: Numeric> Widget for DragValue<'_, N> {
             let next = N::from_f64(if N::INTEGRAL { next.round() } else { next });
             if next.to_f64() != value { *self.value = next; response.mark_changed(); }
         } else { ui.data_mut(|d| d.remove::<f64>(drag_id)); }
+        // Use wheel events once, never the smoothed scroll tail as a new edit.
+        let wheel_id = id.with("wheel_remainder");
+        if response.hovered() && ui.is_enabled() && !self.range.is_empty()
+            && !ui.input(|i| i.pointer.any_down()) && self.speed != 0.0 {
+            let steps = ui.input_mut(|i| {
+                let mut steps = 0.0_f64;
+                i.events.retain(|event| {
+                    if let egui::Event::MouseWheel { delta, unit, .. } = event
+                        && delta.y != 0.0 && delta.y.is_finite() {
+                        steps += match unit {
+                            egui::MouseWheelUnit::Point => f64::from(delta.y) / 32.0,
+                            egui::MouseWheelUnit::Line => f64::from(delta.y),
+                            _ => f64::from(delta.y.signum()),
+                        };
+                        return false;
+                    }
+                    true
+                });
+                if steps != 0.0 || i.smooth_scroll_delta.y != 0.0 {
+                    i.smooth_scroll_delta.y = 0.0;
+                }
+                steps
+            });
+            if steps != 0.0 {
+                let remainder = ui.data(|d| d.get_temp::<(f64, f64)>(wheel_id))
+                    .filter(|(old, _)| *old == value).map_or(0.0, |(_, r)| r);
+                let change = steps * self.speed * factor;
+                let target = (value + remainder + change).clamp(*self.range.start(), *self.range.end());
+                let next = N::from_f64(if N::INTEGRAL { target.round() } else { target });
+                let actual = next.to_f64();
+                if actual.is_finite() {
+                    let residual = if N::INTEGRAL { target - actual } else { 0.0 };
+                    ui.data_mut(|d| d.insert_temp(wheel_id, (actual, residual)));
+                    if actual != value {
+                        *self.value = next;
+                        response.mark_changed();
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
+        } else {
+            ui.data_mut(|d| d.remove::<(f64, f64)>(wheel_id));
+        }
         if response.clicked_by(egui::PointerButton::Primary) {
             response.surrender_focus();
             ui.data_mut(|d| d.insert_temp(id, (String::new(), response.rect.width())));
