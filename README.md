@@ -1,4 +1,4 @@
-# UI Scenic — документация состояния UI-R48
+# UI Scenic — документация состояния UI-R49
 
 Дата: 31 декабря 2026. Репозиторий: https://github.com/iqch/ui-scenic. Потребители: MotionCraft MC-R143, CrashCraft CR-R15. Это накопительная спецификация актуального поведения, а не журнал сборки. Основание: обсуждения проекта и README из дельты UI-R39. Поздние решения имеют приоритет над ранними описаниями README.
 
@@ -132,3 +132,6 @@ Windows: scripts/build/check.cmd — проверки; scripts/build/build.cmd �
 
 ## UI-R48
 При выключенном Auto Key новое значение записывается в существующий ключ по указанному правилу, без изменения его времени или ручек.
+
+### UI-R49
+Color properties use an inline picker opened by primary click, independent of the animation context menu.

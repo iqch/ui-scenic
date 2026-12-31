@@ -317,13 +317,15 @@ impl<D:Clone> crate::Layer<D>{
 pub fn channel_color(ui:&mut egui::Ui,rgb:&mut [u8;3])->egui::Response {
     let color=egui::Color32::from_rgb(rgb[0],rgb[1],rgb[2]);
     let mut response=ui.add(egui::Button::new("").fill(color).min_size(egui::vec2(24.,20.)));
-    let id=response.id.with("channel_color_picker");
+    let id=response.id.with("channel_color_inline");
     let mut open=ui.ctx().data(|d|d.get_temp::<bool>(id)).unwrap_or(false);
-    if response.clicked(){open=!open;}
+    if response.clicked_by(egui::PointerButton::Primary){open=!open;}
     if open && response.enabled(){
         let mut edited=color;
-        egui::Window::new("Color").id(id).default_pos(response.rect.left_bottom()).collapsible(false).resizable(false).open(&mut open).show(ui.ctx(),|ui|{
+        // Render in the same UI, without a competing window or popup.
+        ui.vertical(|ui|{
             egui::color_picker::color_picker_color32(ui,&mut edited,egui::color_picker::Alpha::Opaque);
+            if ui.button("Close").clicked(){open=false;}
         });
         let next=[edited.r(),edited.g(),edited.b()];
         if next!=*rgb{*rgb=next;response.mark_changed();}

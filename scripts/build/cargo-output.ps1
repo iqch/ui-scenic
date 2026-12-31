@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R48'
-$commitMessage = 'UI-R48: Edit nearest preceding key without Auto Key'
+$revision = 'UI-R49'
+$commitMessage = 'UI-R49: Separate inline color picker from animation menu'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
