@@ -113,6 +113,7 @@ pub struct ScalarCurve {
 }
 #[derive(Clone,Copy,Debug,PartialEq,Serialize,Deserialize)]
 pub struct ScalarKey {
+    #[serde(default)] pub split:bool,
     pub value:f32,
     #[serde(default)] pub interpolation:Interpolation,
     /// Handle offsets in frames and native value units.
@@ -121,7 +122,7 @@ pub struct ScalarKey {
 }
 #[derive(Clone,Copy,Debug,Default,PartialEq,Serialize,Deserialize)]
 pub enum Interpolation {Hold,#[default] Linear,Bezier}
-impl ScalarKey {pub fn new(value:f32)->Self {Self{value,interpolation:Interpolation::Linear,incoming:[-1.,0.],outgoing:[1.,0.]}}}
+impl ScalarKey {pub fn new(value:f32)->Self {Self{split:false,value,interpolation:Interpolation::Linear,incoming:[-1.,0.],outgoing:[1.,0.]}}}
 impl ScalarCurve {
     pub fn sample(&self,frame:u32)->Option<f32> {self.sample_at(frame as f32)}
     pub fn sample_at(&self,t:f32)->Option<f32> {

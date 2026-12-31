@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R22'
-$commitMessage = 'UI-R22: Edit graph keys and active curve extrapolation'
+$revision = 'UI-R23'
+$commitMessage = 'UI-R23: Per-key tangents, timing regions and fractional FPS'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

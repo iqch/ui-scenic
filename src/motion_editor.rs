@@ -13,18 +13,48 @@ pub fn mode(ui:&mut Ui,tween:&mut bool,motion:&mut Option<MotionCurve>){
     if mode!=old {*tween=mode!=0;*motion=if mode==2{Some(MotionCurve::default())}else{None};}
 }
 pub fn show<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32){
-    editor(ui,layer,frame,frames,None,None);
+    editor(ui,layer,frame,frames,None,None,&[]);
 }
 
 pub type ChannelChoices=std::collections::BTreeMap<String,Vec<(u64,String)>>;
 
 /// Use the same graph and property list, with keys authored by value changes.
 pub fn show_channels<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:&ChannelChoices){
-    editor(ui,layer,frame,frames,Some(choices),None);
+    editor(ui,layer,frame,frames,Some(choices),None,&[]);
 }
 
 pub fn show_filtered_channels<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:&ChannelChoices,id:egui::Id){
-    editor(ui,layer,frame,frames,Some(choices),Some(id));
+    editor(ui,layer,frame,frames,Some(choices),Some(id),&[]);
+}
+#[derive(Clone)]
+pub struct Band {pub start:f32,pub end:f32,pub locked:bool,pub color:[u8;3],pub name:String}
+fn protected(bands:&[Band],t:f32)->bool{bands.iter().any(|b|b.locked && b.start<=t && t<=b.end)}
+pub fn show_regions<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:&ChannelChoices,id:egui::Id,bands:&[Band]){
+    editor(ui,layer,frame,frames,Some(choices),Some(id),bands);
+}
+pub(crate) fn paint_bands(p:&egui::Painter,area:Rect,bands:&[Band],x:impl Fn(f32)->f32,half:f32){
+    let p=p.with_clip_rect(p.clip_rect().intersect(area));
+    for (i,b) in bands.iter().enumerate(){
+        let left=(x(b.start)-half).max(area.left());
+        let right=(x(b.end)+half).min(area.right());
+        if right<=left{continue}
+        let [r,g,blue]=b.color;
+        let color=C::from_rgb(r,g,blue);
+        let rect=Rect::from_min_max(pos2(left,area.top()),pos2(right,area.bottom()));
+        p.rect_filled(rect,0.,C::from_rgba_unmultiplied(r,g,blue,if b.locked{42}else{21}));
+        let y=area.top()+1.+(i%4) as f32*2.;
+        p.line_segment([pos2(left,y),pos2(right,y)],Stroke::new(2.,color));
+        if right-left>32.{
+            p.with_clip_rect(p.clip_rect().intersect(rect)).text(pos2(left+3.,area.bottom()-2.-(i%4) as f32*13.),egui::Align2::LEFT_BOTTOM,format!("{}{}",if b.locked{"[L] "}else{""},b.name),egui::FontId::proportional(11.),color);
+        }
+    }
+}
+fn align(k:&mut crate::motion::ScalarKey,kind:u8){
+    let (h,other)=if kind==1{(k.incoming,&mut k.outgoing)}else{(k.outgoing,&mut k.incoming)};
+    if h[0].abs()>1e-7{
+        if other[0].abs()<1e-7{other[0]=-h[0];}
+        other[1]=other[0]*h[1]/h[0];
+    }else{*other=[-h[0],-h[1]];}
 }
 fn catalog(l:&Animation,f:u32)->Vec<(String,f32)>{
             let mut catalog=l.defaults.clone();
@@ -55,7 +85,7 @@ pub fn channel_menu(ui:&mut Ui,filter_id:egui::Id,l:&Animation,f:u32){
             });
             ui.data_mut(|d|{d.insert_temp(filter_id,hidden.clone());d.insert_temp(filter_id.with("query"),query);});
 }
-fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Option<&ChannelChoices>,external:Option<egui::Id>){
+fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Option<&ChannelChoices>,external:Option<egui::Id>,bands:&[Band]){
         let changes_only=choices.is_some();
         let f=*frame;
         let locked=layer.locked;
@@ -134,7 +164,7 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
                         if label.clicked(){if !edit{saved=None;edits.insert(name.clone());}selected=name.clone();ui.data_mut(|d|d.remove::<Picks>(id.with("keys")));}
                         label.on_hover_text(channel_label(name));
                         let discrete=l.scalar_channels.get(name).is_some_and(|c|c.discrete);
-                        ui.add_enabled_ui(!locked && edit,|ui|{
+                        ui.add_enabled_ui(!locked && edit && !protected(bands,f as f32),|ui|{
                             let old=value;
                             if let Some(items)=choices.and_then(|all|all.get(name)){
                                 let label=items.iter().find(|(v,_)|*v as f32==value).map_or("Missing",|(_,label)|label.as_str());
@@ -156,7 +186,7 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
             ui.data_mut(|d|{if let Some(state)=saved{d.insert_temp(isolate,state);}else{d.remove::<(String,EditSet)>(isolate);}});
             let mut values=values;
             if isolated{values.retain(|(n,_)|edits.contains(n));}
-            graph(&mut child,id,l,&values,&mut selected,frame,frames,locked,choices,&edits,&palette);
+            graph(&mut child,id,l,&values,&mut selected,frame,frames,locked,choices,&edits,&palette,bands);
             ui.data_mut(|d|d.insert_temp(id,selected));
             return;
         }
@@ -243,7 +273,7 @@ fn remove(l:&mut Animation,keys:&Picks){
     for (n,f) in keys {if let Some(c)=l.scalar_channels.get_mut(n){c.keys.remove(f);}}
 }
 // Move atomically. An unselected neighbour cannot be overwritten or crossed.
-fn retime(l:&mut Animation,keys:&mut Picks,source:&Clip,dx:f32,dy:f32,last:u32)->Option<f32>{
+fn retime(l:&mut Animation,keys:&mut Picks,source:&Clip,dx:f32,dy:f32,last:u32,bands:&[Band])->Option<f32>{
     let (mut low,mut high)=(f32::NEG_INFINITY,f32::INFINITY);
     let mut seen=BTreeSet::new();
     for (n,f,_) in source {
@@ -259,7 +289,7 @@ fn retime(l:&mut Animation,keys:&mut Picks,source:&Clip,dx:f32,dy:f32,last:u32)-
     let shift=dx.clamp(low,high);
     for (n,f,_) in source{
         let t=Time::new((f.get()+shift).clamp(1.,last as f32));
-        if !seen.insert((n,t)) || (l.scalar_channels.get(n)?.keys.contains_key(&t) && !keys.iter().any(|(a,b)|a==n && *b==t)){return None}
+        if protected(bands,f.get()) || protected(bands,t.get()) || !seen.insert((n,t)) || (l.scalar_channels.get(n)?.keys.contains_key(&t) && !keys.iter().any(|(a,b)|a==n && *b==t)){return None}
     }
     remove(l,keys);keys.clear();
     for (n,f,k) in source{
@@ -275,24 +305,14 @@ fn retime(l:&mut Animation,keys:&mut Picks,source:&Clip,dx:f32,dy:f32,last:u32)-
 struct Drag {
     from:Pos2, kind:u8, key:(String,Time), source:Clip, old:Picks, view:[f32;4],
 }
-fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected:&mut String,frame:&mut u32,frames:u32,locked:bool,choices:Option<&ChannelChoices>,edits:&EditSet,palette:&Palette){
+fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected:&mut String,frame:&mut u32,frames:u32,locked:bool,choices:Option<&ChannelChoices>,edits:&EditSet,palette:&Palette,bands:&[Band]){
     if values.is_empty(){ui.label("Choose channels in the filter.");return}
     let kid=id.with("keys");
     let mut keys=ui.data(|d|d.get_temp::<Picks>(kid)).unwrap_or_default();
     let mut drag=ui.data(|d|d.get_temp::<Drag>(id.with("drag")));
     if !ui.input(|i|i.pointer.primary_down()) && !ui.input(|i|i.pointer.any_released()){drag=None;}
-    let mut linked=ui.data(|d|d.get_temp::<bool>(id.with("linked"))).unwrap_or(true);
-    let mut fit=false;
     let mut action=0;
     let clip_id=egui::Id::unique("scenic_motion_clipboard");
-    ui.horizontal_wrapped(|ui|{
-        ui.checkbox(&mut linked,"Link handles").on_hover_text("Match incoming and outgoing Bezier slopes. Handle lengths stay independent.");
-        for (i,label) in ["Copy","Cut","Paste","Delete"].iter().enumerate(){
-            if ui.add_enabled((!locked||i==0)&&(!keys.is_empty()||i==2),egui::Button::new(*label)).clicked(){action=i+1;}
-        }
-        fit=ui.button("Fit (A)").clicked();
-        if edits.is_empty(){ui.weak("Check curves in Edit");}
-    });
     let allowed=|n:&str|edits.contains(n);
     keys.retain(|(n,f)|allowed(n)&&l.scalar_channels.get(n).is_some_and(|c|c.keys.contains_key(f)));
     if drag.as_ref().is_some_and(|d|d.source.iter().any(|(n,_,_)|!allowed(n))){drag=None;}
@@ -314,6 +334,8 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         ui.separator();
         let mut same=ui.data(|d|d.get_temp::<bool>(id.with("same"))).unwrap_or(false);
         if ui.checkbox(&mut same,"Same for all").changed(){ui.data_mut(|d|d.insert_temp(id.with("same"),same));}
+        let writable=keys.iter().all(|(_,t)|!protected(bands,t.get()));
+        ui.add_enabled_ui(writable,|ui|{
         if keys.len()==1{
             let (name,at)=keys[0].clone();
             if let Some(c)=l.scalar_channels.get_mut(&name) && let Some(k)=c.keys.get_mut(&at){
@@ -332,7 +354,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             let mut t=first;
             if ui.add(egui::DragValue::new(&mut t).range(1.0..=frames as f32).speed(0.01).prefix("Time ").max_decimals(5)).changed() && t.is_finite(){
                 let source=snapshot(l,&keys);
-                if let Some(by)=retime(l,&mut keys,&source,t-first,0.,frames){
+                if let Some(by)=retime(l,&mut keys,&source,t-first,0.,frames,bands){
                     *frame=(first+by).round().clamp(1.,frames as f32) as u32;
                 }
             }
@@ -344,7 +366,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             for (name,_) in values {
                 if !allowed(name){continue}
                 if let Some(c)=l.scalar_channels.get(name){
-                    for &f in &times{if c.keys.contains_key(&f){targets.push((name.clone(),f));}}
+                    for &f in &times{if !protected(bands,f.get()) && c.keys.contains_key(&f){targets.push((name.clone(),f));}}
                 }
             }
         }
@@ -367,20 +389,21 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                     for (n,f) in &targets{
                         let Some(c)=l.scalar_channels.get_mut(n).filter(|c|!c.discrete) else{continue};
                         let Some((&end,b))=c.keys.range((std::ops::Bound::Excluded(*f),std::ops::Bound::Unbounded)).next() else{continue};
+                        if protected(bands,end.get()){continue}
                         let end_value=b.value;
                         let Some(a)=c.keys.get_mut(f) else{continue};
                         let dx=(end.get()-f.get())/3.;
                         let dy=(end_value-a.value)/3.;
                         a.interpolation=Interpolation::Bezier;
-                        a.outgoing=[dx,left*dy];
-                        if let Some(b)=c.keys.get_mut(&end){b.incoming=[-dx,-right*dy];}
+                        a.outgoing=[dx,left*dy];if !a.split{align(a,2);}
+                        if let Some(b)=c.keys.get_mut(&end){b.incoming=[-dx,-right*dy];if !b.split{align(b,1);}}
                     }
                     ui.close();
                 }
             }
         });
 
-        ui.label(format!("{} keys",keys.len()));
+        });
     });});
     let (rect,_)=ui.allocate_exact_size(ui.available_size().max(vec2(1.,1.)),Sense::hover());
     let res=ui.interact(rect,id.with("graph_canvas"),Sense::click_and_drag());
@@ -388,8 +411,8 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     let r=Rect::from_min_max(rect.min+vec2(54.,42.),rect.max-vec2(10.,8.));
     let view_id=id.with("viewport");
     let mut stored=ui.data(|d|d.get_temp::<[f32;4]>(view_id));
-    if (res.has_focus() || !ui.ctx().egui_wants_keyboard_input())
-        && ui.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::A)){fit=true;}
+    let shortcuts=ui.is_enabled() && (res.has_focus() || !ui.ctx().egui_wants_keyboard_input());
+    let fit=shortcuts && ui.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Home)||i.consume_key(egui::Modifiers::NONE,egui::Key::F));
     if fit || stored.is_none(){
         let (mut x0,mut x1,mut y0,mut y1)=(f32::INFINITY,f32::NEG_INFINITY,f32::INFINITY,f32::NEG_INFINITY);
         for (name,v) in values{
@@ -460,6 +483,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         ruler.vline(q.x,tick_top-4. ..=tick_top,Stroke::new(1.,T.text_dim));
     }
     let gp=p.with_clip_rect(r.intersect(ui.clip_rect()));
+    paint_bands(&gp,r,bands,|t|pt(t,lo).x,0.5_f32.max(r.width()/span*0.025));
     let pointer=res.interact_pointer_pos().or_else(||res.hover_pos());
     let probe=if res.drag_started(){ui.input(|i|i.pointer.press_origin()).or(pointer)}else{pointer};
     let mut hit=None;let mut best=8.;
@@ -597,12 +621,16 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         res.request_focus();
         if let Some(from)=probe{
             let (key,kind)=hit.clone().unwrap_or_else(||((selected.clone(),Time::from(time(from.x))),if from.y<r.top(){4}else{ui.input(|i|if i.modifiers.ctrl{7}else if i.modifiers.alt{8}else if i.modifiers.shift{5}else{6})}));
+            if res.double_clicked() && matches!(kind,1|2) && !locked && !protected(bands,key.1.get())
+                && let Some(k)=l.scalar_channels.get_mut(&key.0).and_then(|c|c.keys.get_mut(&key.1)){
+                k.split=false;align(k,kind);
+            }
             let old=keys.clone();
             if kind<=3{
                 let picked=if kind==3{marks.iter().filter(|(k,_)|k.1==key.1).map(|(k,_)|k.clone()).collect::<Picks>()}else{vec![key.clone()]};
                 if !add && !(res.drag_started() && picked.iter().all(|k|keys.contains(k))){keys.clear();}
                 for k in picked{
-                    if add && res.clicked() && keys.contains(&k){keys.retain(|v|v!=&k);}else if !keys.contains(&k){keys.push(k);}
+                    if kind!=1 && kind!=2 && add && res.clicked() && keys.contains(&k){keys.retain(|v|v!=&k);}else if !keys.contains(&k){keys.push(k);}
                 }
                 if kind!=3 || keys.len()==1{*selected=key.0.clone();}
                 *frame=key.1.frame();
@@ -612,7 +640,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             if res.drag_started(){drag=Some(Drag{from,kind,key,source:snapshot(l,&keys),old,view});}
         }
     }
-    if choices.is_none() && edits.contains(selected.as_str()) && res.double_clicked() && !locked && hit.is_none() && let Some(q)=pointer.filter(|q|r.contains(*q)){
+    if choices.is_none() && edits.contains(selected.as_str()) && res.double_clicked() && !locked && hit.is_none() && let Some(q)=pointer.filter(|q|r.contains(*q) && !protected(bands,exact(q.x).clamp(1.,frames as f32))){
         let f=Time::new(exact(q.x).clamp(1.,frames as f32));let c=l.scalar_channels.entry(selected.clone()).or_default();
 
         let y=
@@ -633,9 +661,9 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             0|3 if !locked=>{
                 let dx=(q.x-d.from.x)*span/r.width();
                 let dy=if d.kind==3||ui.input(|i|i.modifiers.alt){0.}else{val(q.y)-val(d.from.y)};
-                if let Some(by)=retime(l,&mut keys,&d.source,dx,dy,frames){*frame=(d.key.1.get()+by).round().clamp(1.,frames as f32) as u32;}
+                if let Some(by)=retime(l,&mut keys,&d.source,dx,dy,frames,bands){*frame=(d.key.1.get()+by).round().clamp(1.,frames as f32) as u32;}
             }
-            1|2 if !locked=>{
+            1|2 if !locked && !protected(bands,d.key.1.get())=>{
                 if let Some(c)=l.scalar_channels.get_mut(&d.key.0){
                     let f=d.key.1;
                     let prev=c.keys.range(..f).next_back().map_or(1.,|(&n,_)|n.get());
@@ -644,8 +672,9 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                         let dx=(q.x-pt(f.get(),k.value).x)*span/r.width();
                         let dx=if d.kind==1{dx.clamp(prev-f.get(),0.)}else{dx.clamp(0.,(next-f.get()).max(0.))};
                         let dy=val(q.y)-k.value;
-                        let (h,other)=if d.kind==1{(&mut k.incoming,&mut k.outgoing)}else{(&mut k.outgoing,&mut k.incoming)};
-                        *h=[dx,dy];if linked && dx.abs()>1e-4{other[1]=other[0]*dy/dx;}
+                        if ui.input(|i|i.modifiers.ctrl){k.split=true;}
+                        if d.kind==1{k.incoming=[dx,dy];}else{k.outgoing=[dx,dy];}
+                        if !k.split{align(k,d.kind);}
                     }
                 }
             }
@@ -654,10 +683,14 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     }
     if !ui.input(|i|i.pointer.primary_down()){drag=None;}
     ui.data_mut(|d|d.insert_temp(egui::Id::unique("scenic_graph_focus"),res.id));
-    if res.has_focus(){
-        ui.memory_mut(|m|m.set_focus_lock_filter(res.id,egui::EventFilter{horizontal_arrows:true,..Default::default()}));
+    if shortcuts{
+        if res.has_focus(){ui.memory_mut(|m|m.set_focus_lock_filter(res.id,egui::EventFilter{horizontal_arrows:true,..Default::default()}));}
         let mut dx=0;
         ui.input_mut(|i|{
+            if i.consume_key(egui::Modifiers::COMMAND,egui::Key::A){
+                keys.clear();
+                for n in edits{if let Some(c)=l.scalar_channels.get(n){keys.extend(c.keys.times().map(|t|(n.clone(),*t)));}}
+            }
             for (k,a) in [(egui::Key::C,1),(egui::Key::X,2),(egui::Key::V,3)]{if i.consume_key(egui::Modifiers::COMMAND,k){action=a;}}
             for e in &i.events {match e{egui::Event::Copy=>action=1,egui::Event::Cut=>action=2,egui::Event::Paste(_)=>action=3,_=>{}}}
             if i.consume_key(egui::Modifiers::NONE,egui::Key::Delete){action=4;}
@@ -667,14 +700,14 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             }
         });
         if !locked && dx!=0 && !keys.is_empty(){
-            let source=snapshot(l,&keys);let by=retime(l,&mut keys,&source,dx as f32,0.,frames).unwrap_or(0.);
+            let source=snapshot(l,&keys);let by=retime(l,&mut keys,&source,dx as f32,0.,frames,bands).unwrap_or(0.);
             *frame=(*frame as f32+by).round().clamp(1.,frames as f32) as u32;
         }
     }
     if (action==1||action==2)&&!keys.is_empty(){
         let clip=snapshot(l,&keys);ui.data_mut(|d|d.insert_temp(clip_id,clip));
     }
-    if !locked && (action==2||action==4){remove(l,&keys);keys.clear();}
+    if !locked && (action==2||action==4){let free=keys.iter().filter(|(_,t)|!protected(bands,t.get())).cloned().collect::<Picks>();remove(l,&free);keys.retain(|(_,t)|protected(bands,t.get()));}
     if !locked && action==3 && let Some(clip)=ui.data(|d|d.get_temp::<Clip>(clip_id)){
         let first=clip.iter().map(|k|k.1).min().unwrap_or(Time::new(1.));
         let single=clip.iter().all(|k|k.0==clip[0].0);
@@ -682,7 +715,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         for (mut n,f,k) in clip{
             if single && choices.is_none_or(|m|m.contains_key(&n)==m.contains_key(selected.as_str())) && l.scalar_channels.get(&n).is_some_and(|c|c.discrete)==l.scalar_channels.get(selected).is_some_and(|c|c.discrete){n=selected.clone();}
             let at=Time::new(*frame as f32+(f.get()-first.get()));
-            if !edits.contains(&n) || at.get()>frames as f32||!values.iter().any(|(a,_)|a==&n){continue}
+            if protected(bands,at.get()) || !edits.contains(&n) || at.get()>frames as f32||!values.iter().any(|(a,_)|a==&n){continue}
             if let Some(options)=choices{
                 if options.get(&n).is_some_and(|items|!items.iter().any(|(v,_)|*v as f32==k.value)){continue}
                 if l.scalar_channels.get(&n).and_then(|c|c.sample_at(at.get())).or_else(||l.defaults.get(&n).copied())==Some(k.value){continue}
@@ -692,7 +725,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         }
     }
     ui.data_mut(|d|{
-        d.insert_temp(kid,keys);d.insert_temp(id.with("linked"),linked);
+        d.insert_temp(kid,keys);
 
         if let Some(v)=drag{d.insert_temp(id.with("drag"),v);}else{d.remove::<Drag>(id.with("drag"));}
     });

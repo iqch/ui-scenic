@@ -6,7 +6,7 @@ struct Shapes;
 impl Extension<[f32;2]> for Shapes {
     fn new_layer(&mut self)->[f32;2]{[200.,180.]}
     fn menu(&mut self,ui:&mut egui::Ui,w:&mut Workspace<[f32;2]>){
-        if ui.button("New").clicked(){let _=w.open(Document::new("Untitled",[800,480],Some(24),self.new_layer()));}
+        if ui.button("New").clicked(){let _=w.open(Document::new("Untitled",[800,480],Some(24.0),self.new_layer()));}
     }
     fn properties(&mut self,p:&mut PropertyPane<'_>,l:&mut Layer<[f32;2]>,f:u32){
         p.section("point","Point",|ui|{
@@ -49,7 +49,7 @@ fn main()->eframe::Result<()>{
         let mut w=Workspace::new(Mode::Mdi);
         w.motion_editor=true;
         w.add_tool("place","Place point","plus");
-        let mut d=Document::new("Animation",[800,480],Some(24),[200.,180.]);
+        let mut d=Document::new("Animation",[800,480],Some(24.0),[200.,180.]);
         d.scenes[0].layers[0].animation.register("Radius",32.,false);
         let _=w.open(d);
         let _=w.open(Document::new("Still",[640,480],None,[320.,240.]));

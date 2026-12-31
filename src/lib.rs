@@ -21,7 +21,7 @@ const ACCENT:C=C::from_rgb(72,221,190);
 pub struct Document<D> {
     pub title:String,
     pub size:[u32;2],
-    pub fps:Option<u32>,
+    pub fps:Option<f64>,
     pub scenes:Vec<Scene<D>>,
     #[serde(skip)]
     pub scenic_source:Option<scenic::Document>,
@@ -87,7 +87,7 @@ impl<D> Scene<D>{
     pub fn new(name:impl Into<String>,data:D)->Self{Self{name:name.into(),frames:120,layers:vec![Layer::new("Layer_1",data)],scenic_source:None}}
 }
 impl<D> Document<D>{
-    pub fn new(title:impl Into<String>,size:[u32;2],fps:Option<u32>,data:D)->Self{
+    pub fn new(title:impl Into<String>,size:[u32;2],fps:Option<f64>,data:D)->Self{
         Self{title:title.into(),size,fps,scenes:vec![Scene::new("Scene_1",data)],scenic_source:None}
     }
 }

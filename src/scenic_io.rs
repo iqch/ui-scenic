@@ -41,12 +41,12 @@ impl<D: ScenicData> Document<D> {
         }
         let first=root.children.iter().find(|p|p.kind=="Scene");
         let size=pair(root,"size").or_else(||first.and_then(|s|pair(s,"size"))).unwrap_or([1920,1080]);
-        let fps=get(root,"fps").or_else(||first.and_then(|s|get(s,"fps"))).and_then(|v| match v {Value::Atom(s)=>s.parse::<f64>().ok().filter(|f|f.is_finite()&&*f>=1.&&*f<=u32::MAX as f64&&f.fract()==0.).map(|f|f as u32),_=>None});
+        let fps=get(root,"fps").or_else(||first.and_then(|s|get(s,"fps"))).and_then(|v| match v {Value::Atom(s)=>s.parse::<f64>().ok().filter(|f|f.is_finite()&&*f>=1.&&*f<=u32::MAX as f64),_=>None});
         for s in root.children.iter().filter(|p|p.kind=="Scene" && p.specifier=="def") {
             if get(s,"size").is_some() && pair(s,"size")!=Some(size) {return Err(error("different scene sizes are not supported by this editor"));}
-            if let Some(v)=get(s,"fps") { let rate=match v {Value::Atom(a)=>a.parse::<f64>().ok(),_=>None}; if rate!=fps.map(f64::from) || rate.is_none(){return Err(error("different or fractional scene FPS is not supported by this editor"));} }
+            if let Some(v)=get(s,"fps") { let rate=match v {Value::Atom(a)=>a.parse::<f64>().ok(),_=>None}; if rate!=fps || rate.is_none(){return Err(error("different scene FPS is not supported by this editor"));} }
         }
-        if get(root,"fps").is_some() && fps.is_none(){return Err(error("invalid or fractional document FPS"));}
+        if get(root,"fps").is_some() && fps.is_none(){return Err(error("invalid document FPS"));}
         validate_editor_names(&scenes)?;
         Ok(Self {title:name(root),size,fps,scenes,scenic_source:Some(source)})
     }

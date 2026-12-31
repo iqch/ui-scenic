@@ -168,7 +168,7 @@ impl<D:Clone> Workspace<D>{
             t.layer=t.layer.min(scene.layers.len()-1);
             scene.frames=scene.frames.max(1);
             ui.separator();
-            if let Some(rate)=doc.fps.map(|v|v.max(1)){
+            if let Some(rate)=doc.fps.map(|v|v.max(1.)){
                 t.frame=t.frame.clamp(1,scene.frames);
                 let mut prev=t.frame;
                 if icons::button(ui,"chevrons-left","First frame",false){t.frame=1;}
@@ -207,13 +207,13 @@ impl<D:Clone> Workspace<D>{
         if scene.layers.is_empty(){scene.layers.push(Layer::new("Layer_1",host.new_layer()));}
         t.layer=t.layer.min(scene.layers.len()-1);
         scene.frames=scene.frames.max(1);
-        let fps=doc.fps.map(|v|v.max(1));
+        let fps=doc.fps.map(|v|v.max(1.));
         t.frame=t.frame.clamp(1,if fps.is_some(){scene.frames}else{1});
         if fps.is_none(){t.clock=None;}
         if let (Some(rate),Some((start,first)))=(fps,t.clock){
-            let f=u64::from(first.saturating_sub(1))+(start.elapsed().as_secs_f64()*f64::from(rate)) as u64;
+            let f=u64::from(first.saturating_sub(1))+(start.elapsed().as_secs_f64()*rate) as u64;
             if !t.looping && f>=u64::from(scene.frames){t.frame=scene.frames;t.clock=None;}
-            else {t.frame=(f%u64::from(scene.frames)) as u32+1;ui.ctx().request_repaint_after(Duration::from_secs_f64(1./f64::from(rate)));}
+            else {t.frame=(f%u64::from(scene.frames)) as u32+1;ui.ctx().request_repaint_after(Duration::from_secs_f64(1./rate));}
         }
         if !ui.ctx().egui_wants_keyboard_input() && ui.input(|i|!i.modifiers.command && i.key_pressed(egui::Key::V)){t.tool="select".into();}
         {
@@ -229,7 +229,7 @@ impl<D:Clone> Workspace<D>{
                         theme::row(ui,"Scene",|ui|{identifier_edit(ui,&mut scene.name,&scene_names);});
                         theme::row(ui,"Size",|ui|{for (v,label) in doc.size.iter_mut().zip(["W ","H "]){ui.add(egui::DragValue::new(v).prefix(label).range(1..=100000));}});
                         if let Some(rate)=&mut doc.fps{
-                            theme::row(ui,"FPS",|ui|{if ui.add(egui::DragValue::new(rate).range(1..=240)).changed(){t.clock=None;}});
+                            theme::row(ui,"FPS",|ui|{if ui.add(egui::DragValue::new(rate).speed(0.001).max_decimals(6).range(1.0..=240.0)).changed(){t.clock=None;}});
                             let last=scene.layers.iter().flat_map(|l|l.keys.keys().chain(l.animation.scalar_channels.values().flat_map(|c|c.keys.keys()))).copied().max().unwrap_or(1).max(1);
                             theme::row(ui,"Length",|ui|{ui.add(egui::DragValue::new(&mut scene.frames).range(last..=last.max(100000)));});
                             t.frame=t.frame.min(scene.frames);
@@ -330,6 +330,7 @@ pub fn timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,c
 /// Optional host-owned motion tracks. No structural keys are generated.
 #[derive(Default)]
 pub struct MotionTracks {
+    pub bands:Vec<crate::motion_editor::Band>,
     pub times:Vec<std::collections::BTreeSet<u32>>,
     pub depth:Vec<usize>,
     pub derived:Vec<bool>,
@@ -482,7 +483,6 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         };
         icons::draw(&rows,Rect::from_center_size(pos2(rect.left()+13.+indent,y),vec2(15.,15.)),icon,T.text);
         for (dx,name) in [(39.,if l.visible{"eye"}else{"eye-off"}),(13.,if l.locked{"lock"}else{"lock-open"})]{
-            if dx==39. && motion.as_ref().is_some_and(|t|t.derived.get(i)==Some(&true)){continue}
             icons::draw(&rows,Rect::from_center_size(pos2(split-dx,y),vec2(16.,16.)),name,T.text);
         }
         if let Some((index, draft))=rename.as_mut().filter(|(index,_)|*index==i){
@@ -530,6 +530,9 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     }
     if timed{
         let ruler=p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(split,rect.top()),rect.max)));
+        if let Some(t)=motion.as_ref(){
+            crate::motion_editor::paint_bands(&ruler,Rect::from_min_max(pos2(split,rect.top()),rect.max),&t.bands,|f|split+(f-0.5)*cell-offset.x,cell*0.5);
+        }
         let stride=if cell<8.{10}else{5};
         for f in lo..=hi{
             if f%stride==0 || f==1{
