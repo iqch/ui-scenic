@@ -266,18 +266,28 @@ pub fn auto_key_button(ui:&mut egui::Ui){
     }
 }
 
-/// With recording disabled a constant stays constant. Existing keys remain
-/// editable at their exact time. Never overwrite a neighbouring subframe.
+/// Without Auto Key, edit the preceding key (including an exact match),
+/// or the first key when the current time precedes the entire curve.
+/// A channel without keys remains constant.
 pub fn record_scalar(curve:&mut ScalarCurve,frame:u32,previous:f32,value:f32,discrete:bool,auto:bool){
     if previous==value || !value.is_finite(){return}
-    let exists=curve.keys.contains_key(&Time::new(frame as f32));
-    if !auto && !exists {
-        if curve.keys.is_empty(){curve.constant=Some(value);curve.discrete=discrete;}
+    let time=Time::from(frame);
+    let exists=curve.keys.contains_key(&time);
+    if !auto {
+        let target=curve.keys.range(..=time).next_back().or_else(||curve.keys.first_key_value()).map(|(&t,_)|t);
+        curve.discrete=discrete;
+        if let Some(t)=target {
+            if let Some(key)=curve.keys.get_mut(&t){
+                key.value=value;
+                if discrete {key.interpolation=Interpolation::Hold;}
+            }
+            if discrete {curve.post=PostExtrapolation::Hold;}
+        }else{curve.constant=Some(value);}
         return
     }
     set_property_key(curve,frame,value,discrete);
     if discrete {curve.post=PostExtrapolation::Hold;}
-    else if !exists && let Some(key)=curve.keys.get_mut(&Time::new(frame as f32)){
+    else if !exists && let Some(key)=curve.keys.get_mut(&time){
         key.interpolation=Interpolation::Bezier;
     }
 }

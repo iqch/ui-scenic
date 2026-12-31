@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R47'
-$commitMessage = 'UI-R47: Separate color input and recording'
+$revision = 'UI-R48'
+$commitMessage = 'UI-R48: Edit nearest preceding key without Auto Key'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
