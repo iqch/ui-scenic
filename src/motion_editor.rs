@@ -83,7 +83,9 @@ fn align(k:&mut crate::motion::ScalarKey,kind:u8){
 fn catalog(l:&Animation,f:u32)->Vec<(String,f32)>{
             let mut catalog=l.defaults.clone();
             for (name,c) in &l.scalar_channels {catalog.entry(name.clone()).or_insert_with(||c.sample(f).unwrap_or(0.));}
-            catalog.into_iter().collect()
+            let mut items:Vec<_>=catalog.into_iter().collect();
+            items.sort_by_key(|(name,_)|!name.contains("/transform/"));
+            items
 }
 pub fn channel_menu(ui:&mut Ui,filter_id:egui::Id,l:&Animation,f:u32){
             let values=catalog(l,f);
@@ -94,6 +96,10 @@ pub fn channel_menu(ui:&mut Ui,filter_id:egui::Id,l:&Animation,f:u32){
                 ui.horizontal(|ui|{
                     if ui.button("All").clicked(){hidden.clear();}
                     if ui.button("None").clicked(){hidden=values.iter().map(|(n,_)|n.clone()).collect();}
+                    if values.iter().any(|(n,_)|n.contains("/transform/")) && ui.button("Transform").clicked(){
+                        hidden=values.iter().filter(|(n,_)|!n.contains("/transform/")).map(|(n,_)|n.clone()).collect();
+                        query.clear();
+                    }
                     if ui.button("Keyed").clicked(){hidden=values.iter().filter(|(n,_)|!l.scalar_channels.get(n).is_some_and(|c|!c.keys.is_empty())).map(|(n,_)|n.clone()).collect();}
                 });
                 ui.add(egui::TextEdit::singleline(&mut query).hint_text("Find channel"));
@@ -186,7 +192,7 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
                         paint.circle_filled(box_rect.left_center()+vec2(6.,0.),3.,color);
                         paint.text(box_rect.left_center()+vec2(15.,0.),egui::Align2::LEFT_CENTER,channel_label(name),egui::FontId::proportional(12.),if keyed{ACCENT}else{T.text});
                         if label.clicked(){if !edit{saved=None;edits.insert(name.clone());}selected=name.clone();ui.data_mut(|d|d.remove::<Picks>(id.with("keys")));}
-                        label.on_hover_text(channel_label(name));
+                        label.on_hover_text(name.as_str());
                         let discrete=l.scalar_channels.get(name).is_some_and(|c|c.discrete);
                         ui.add_enabled_ui(!locked && edit && !protected(bands,f as f32),|ui|{
                             let old=value;
@@ -266,6 +272,10 @@ fn diamond(p:&egui::Painter,c:Pos2,r:f32,fill:C,stroke:Stroke){
     p.add(egui::Shape::convex_polygon(vec![c+vec2(0.,-r),c+vec2(r,0.),c+vec2(0.,r),c+vec2(-r,0.)],fill,stroke));
 }
 fn channel_label(name:&str)->String {
+    if let Some((prefix,part))=name.split_once("/transform/"){
+        let id=prefix.strip_prefix("curve/").unwrap_or(prefix);
+        return format!("#{id} {}",part.replace('/'," "));
+    }
     name.replace('/'," / ")
 }
 
@@ -297,11 +307,11 @@ fn remove(l:&mut Animation,keys:&Picks){
     for (n,f) in keys {if let Some(c)=l.scalar_channels.get_mut(n){c.keys.remove(f);}}
 }
 // Move atomically. An unselected neighbour cannot be overwritten or crossed.
-fn retime(l:&mut Animation,keys:&mut Picks,source:&Clip,dx:f32,dy:f32,last:u32,bands:&[Band])->Option<f32>{
+fn retime(l:&mut Animation,keys:&mut Picks,source:&Clip,dx:f32,dy:f32,bands:&[Band])->Option<f32>{
     let (mut low,mut high)=(f32::NEG_INFINITY,f32::INFINITY);
     let mut seen=BTreeSet::new();
     for (n,f,_) in source {
-        low=low.max(1.-f.get());high=high.min(last as f32-f.get());
+        low=low.max(1.-f.get());
         let c=l.scalar_channels.get(n)?;
         for &t in c.keys.times(){
             if keys.iter().any(|(a,b)|a==n && *b==t){continue}
@@ -311,13 +321,14 @@ fn retime(l:&mut Animation,keys:&mut Picks,source:&Clip,dx:f32,dy:f32,last:u32,b
     }
     if low>high || source.is_empty(){return None}
     let shift=dx.clamp(low,high);
+    if !shift.is_finite() || source.iter().any(|(_,t,_)|!(t.get()+shift).is_finite()){return None}
     for (n,f,_) in source{
-        let t=Time::new((f.get()+shift).clamp(1.,last as f32));
+        let t=Time::new((f.get()+shift).max(1.));
         if protected(bands,f.get()) || protected(bands,t.get()) || !seen.insert((n,t)) || (l.scalar_channels.get(n)?.keys.contains_key(&t) && !keys.iter().any(|(a,b)|a==n && *b==t)){return None}
     }
     remove(l,keys);keys.clear();
     for (n,f,k) in source{
-        let t=Time::new((f.get()+shift).clamp(1.,last as f32));
+        let t=Time::new((f.get()+shift).max(1.));
         let mut key=*k;
         let c=l.scalar_channels.entry(n.clone()).or_default();
         if !c.discrete && (key.value+dy).is_finite(){key.value+=dy;}
@@ -376,9 +387,9 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         }
         if let Some(first)=keys.first().map(|(_,t)|t.get()){
             let mut t=first;
-            if ui.add(egui::DragValue::new(&mut t).range(1.0..=frames as f32).speed(0.01).prefix("Time ").max_decimals(5)).changed() && t.is_finite(){
+            if ui.add(egui::DragValue::new(&mut t).range(1.0..=f32::MAX).speed(0.01).prefix("Time ").max_decimals(5)).changed() && t.is_finite(){
                 let source=snapshot(l,&keys);
-                if let Some(by)=retime(l,&mut keys,&source,t-first,0.,frames,bands){
+                if let Some(by)=retime(l,&mut keys,&source,t-first,0.,bands){
                     *frame=(first+by).round().clamp(1.,frames as f32) as u32;
                 }
             }
@@ -452,7 +463,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                 }
             }else{y0=y0.min(*v);y1=y1.max(*v);}
         }
-        if x0>=x1 || !fit{x0=1.;x1=frames.max(2) as f32;}
+        if !fit || !x0.is_finite(){x0=1.;x1=frames.max(2) as f32;}else if x0>=x1{x0-=1.;x1+=1.;}
         if y0>y1{y0=0.;y1=1.;}
         let px=(x1-x0)*0.06;let py=((y1-y0)*0.12).max(0.1);
         stored=Some([x0-px,x1+px,y0-py,y1+py]);
@@ -499,7 +510,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     let stride=nice_step(span*150./r.width()).ceil().max(1.) as u32;
     let ruler=p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(r.left(),rect.top()),pos2(r.right(),r.bottom()))));
     let first=start.ceil().max(1.) as u32;
-    let last=end.floor().min(frames as f32) as u32;
+    let last=end.floor() as u32;
     let tick_top=rect.top()+strip+24.;
     for f in (first.next_multiple_of(stride)..=last).step_by(stride as usize){
         let q=pt(f as f32,hi);
@@ -658,20 +669,20 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                     if kind!=1 && kind!=2 && add && res.clicked() && keys.contains(&k){keys.retain(|v|v!=&k);}else if !keys.contains(&k){keys.push(k);}
                 }
                 if kind!=3 || keys.len()==1{*selected=key.0.clone();}
-                *frame=key.1.frame();
+                *frame=key.1.frame().min(frames);
             }else{
-                if kind==4{*frame=key.1.frame();}else if kind==6 && res.clicked(){keys.clear();}
+                if kind==4{*frame=key.1.frame().min(frames);}else if kind==6 && res.clicked(){keys.clear();}
             }
             if res.drag_started(){drag=Some(Drag{from,kind,key,source:snapshot(l,&keys),old,view});}
         }
     }
-    if choices.is_none() && edits.contains(selected.as_str()) && res.double_clicked() && !locked && hit.is_none() && let Some(q)=pointer.filter(|q|r.contains(*q) && !protected(bands,exact(q.x).clamp(1.,frames as f32))){
-        let f=Time::new(exact(q.x).clamp(1.,frames as f32));let c=l.scalar_channels.entry(selected.clone()).or_default();
+    if choices.is_none() && edits.contains(selected.as_str()) && res.double_clicked() && !locked && hit.is_none() && let Some(q)=pointer.filter(|q|r.contains(*q) && !protected(bands,exact(q.x).max(1.))){
+        let f=Time::new(exact(q.x).max(1.));let c=l.scalar_channels.entry(selected.clone()).or_default();
 
         let y=
             if c.discrete{(val(q.y)>=0.5) as u8 as f32}else{val(q.y)};
         let mut k=ScalarKey::new(y);k.interpolation=Interpolation::Bezier;if c.discrete{k.interpolation=Interpolation::Hold;}
-        c.keys.entry(f).or_insert(k);*frame=f.frame();keys=vec![(selected.clone(),f)];
+        c.keys.entry(f).or_insert(k);*frame=f.frame().min(frames);keys=vec![(selected.clone(),f)];
     }
     if let Some(d)=&drag && let Some(q)=pointer && (res.dragged()||res.drag_stopped()){
         match d.kind {
@@ -686,7 +697,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             0|3 if !locked=>{
                 let dx=(q.x-d.from.x)*span/r.width();
                 let dy=if d.kind==3||ui.input(|i|i.modifiers.alt){0.}else{val(q.y)-val(d.from.y)};
-                if let Some(by)=retime(l,&mut keys,&d.source,dx,dy,frames,bands){*frame=(d.key.1.get()+by).round().clamp(1.,frames as f32) as u32;}
+                if let Some(by)=retime(l,&mut keys,&d.source,dx,dy,bands){*frame=(d.key.1.get()+by).round().clamp(1.,frames as f32) as u32;}
             }
             1|2 if !locked && !protected(bands,d.key.1.get())=>{
                 if let Some(c)=l.scalar_channels.get_mut(&d.key.0){
@@ -725,7 +736,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
             }
         });
         if !locked && dx!=0 && !keys.is_empty(){
-            let source=snapshot(l,&keys);let by=retime(l,&mut keys,&source,dx as f32,0.,frames,bands).unwrap_or(0.);
+            let source=snapshot(l,&keys);let by=retime(l,&mut keys,&source,dx as f32,0.,bands).unwrap_or(0.);
             *frame=(*frame as f32+by).round().clamp(1.,frames as f32) as u32;
         }
     }
@@ -740,7 +751,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         for (mut n,f,k) in clip{
             if single && choices.is_none_or(|m|m.contains_key(&n)==m.contains_key(selected.as_str())) && l.scalar_channels.get(&n).is_some_and(|c|c.discrete)==l.scalar_channels.get(selected).is_some_and(|c|c.discrete){n=selected.clone();}
             let at=Time::new(*frame as f32+(f.get()-first.get()));
-            if protected(bands,at.get()) || !edits.contains(&n) || at.get()>frames as f32||!values.iter().any(|(a,_)|a==&n){continue}
+            if protected(bands,at.get()) || !edits.contains(&n) || !values.iter().any(|(a,_)|a==&n){continue}
             if let Some(options)=choices{
                 if options.get(&n).is_some_and(|items|!items.iter().any(|(v,_)|*v as f32==k.value)){continue}
                 if l.scalar_channels.get(&n).and_then(|c|c.sample_at(at.get())).or_else(||l.defaults.get(&n).copied())==Some(k.value){continue}

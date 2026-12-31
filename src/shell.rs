@@ -230,8 +230,7 @@ impl<D:Clone> Workspace<D>{
                         theme::row(ui,"Size",|ui|{for (v,label) in doc.size.iter_mut().zip(["W ","H "]){ui.add(egui::DragValue::new(v).prefix(label).range(1..=100000));}});
                         if let Some(rate)=&mut doc.fps{
                             theme::row(ui,"FPS",|ui|{if ui.add(egui::DragValue::new(rate).speed(0.001).max_decimals(6).range(1.0..=240.0)).changed(){t.clock=None;}});
-                            let last=scene.layers.iter().flat_map(|l|l.keys.keys().chain(l.animation.scalar_channels.values().flat_map(|c|c.keys.keys()))).copied().max().unwrap_or(1).max(1);
-                            theme::row(ui,"Length",|ui|{ui.add(egui::DragValue::new(&mut scene.frames).range(last..=last.max(100000)));});
+                            theme::row(ui,"Length",|ui|{ui.add(egui::DragValue::new(&mut scene.frames).range(1..=100000));});
                             t.frame=t.frame.min(scene.frames);
                         }
                     });
@@ -514,13 +513,22 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             let mut keys=l.keys.range(start..).peekable();
             while let Some((&f,k))=keys.next(){
                 if f>hi{break}
-                let end=keys.peek().map_or(x(count)+cell/2.,|entry|x(*entry.0)-cell/2.);
+                let end=keys.peek().map_or(x(count)+cell/2.,|entry|x(*entry.0)-cell/2.).min(x(count)+cell/2.);
                 let fill=if !l.visible{T.span_empty}else if k.tween && k.motion.is_some(){T.tween_motion}else if k.tween{T.tween_shape}else{T.span};
                 tracks.rect_filled(Rect::from_min_max(pos2(x(f)-cell/2.,y-11.),pos2(end,y+11.)),0.,fill);
             }
             for f in lo..=hi{
                 let edge=x(f)-cell/2.;
                 tracks.vline(edge,y-11. ..=y+11.,Stroke::new(1.,C::from_black_alpha(45)));
+            }
+            for c in l.animation.scalar_channels.values(){
+                for &t in c.keys.times(){
+                    let f=t.get();
+                    if f<lo as f32 || f>hi as f32{continue}
+                    let center=pos2(split+(f-0.5)*cell-offset.x,y);
+                    let d=(cell*0.35).min(4.);
+                    tracks.add(egui::Shape::convex_polygon(vec![center-vec2(d,0.),center-vec2(0.,d),center+vec2(d,0.),center+vec2(0.,d)],T.ink,Stroke::new(1.,T.text)));
+                }
             }
             for (&f,_) in l.keys.range(lo..=hi){
                 let radius=(cell*0.38).min(4.);
