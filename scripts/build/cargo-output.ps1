@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R31'
-$commitMessage = 'UI-R31: Remove aggregate key lane from Motion Editor'
+$revision = 'UI-R33'
+$commitMessage = 'UI-R33: Configure workspace tween policy'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

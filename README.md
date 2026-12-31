@@ -1,4 +1,4 @@
-# ui-scenic · UI-R31
+# ui-scenic · UI-R33
 
 Общий каркас Any Crafts для egui 0.37. Пакет ui-scenic, импорт ui_scenic. Зависимость потребителя в Cargo.toml
 
@@ -116,3 +116,9 @@ Length задаёт длительность воспроизведения и �
 Motion Editor lists only channels containing keys. Empty curves retain their model state; a new key makes the channel available again.
 
 UI-R31: Убрана суммарная дорожка All над графиком Motion Editor; высота линейки 24 px.
+
+### UI-R32
+Workspace: общий transport с именем слоя, замком и Channels; без номера кадра и legacy tween controls.
+
+### UI-R33
+Configurable Workspace tween controls: MotionOnly by default; ClassicAndMotion enables frame keys and span tween selection.

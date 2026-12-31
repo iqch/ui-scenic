@@ -35,13 +35,16 @@ pub struct Tab<D>{
     pub motion:bool,pub looping:bool,
     id:u64,clock:Option<(Instant,u32)>,cell:f32,
 }
+/// Animation controls exposed by a host application.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub enum TweenPolicy { #[default] MotionOnly, ClassicAndMotion }
 pub struct Workspace<D>{
     mode:Mode,tabs:Vec<Tab<D>>,active:usize,next:u64,dock:Option<f32>,
-    pub tools:Vec<Tool>,pub motion_editor:bool,
+    pub tools:Vec<Tool>,pub motion_editor:bool,pub tween_policy:TweenPolicy,
 }
 impl<D> Workspace<D>{
     pub fn new(mode:Mode)->Self{
-        Self{mode,tabs:vec![],active:0,next:0,dock:None,tools:vec![],motion_editor:false}
+        Self{mode,tabs:vec![],active:0,next:0,dock:None,tools:vec![],motion_editor:false,tween_policy:TweenPolicy::MotionOnly}
     }
     pub fn active_index(&self)->usize{self.active}
     pub fn activate(&mut self,index:usize)->bool{
@@ -188,10 +191,12 @@ impl<D:Clone> Workspace<D>{
                 if icons::button(ui,"chevrons-right","Last frame",false){t.frame=scene.frames;}
                 if icons::button(ui,"rotate-cw","Loop",t.looping){t.looping=!t.looping;}
                 ui.separator();
-                ui.add(egui::DragValue::new(&mut t.frame).range(1..=scene.frames));
                 if prev!=t.frame{t.clock=None;}
-                ui.label(format!("{rate} fps   {:.2} s",(t.frame-1) as f32/rate as f32));
-                let l=&mut scene.layers[t.layer];
+                ui.label(format!("{rate:.3} fps   {:.2} s",(t.frame-1) as f32/rate as f32));
+            }
+            ui.separator();
+            let l=&mut scene.layers[t.layer];
+            if timed && self.tween_policy==TweenPolicy::ClassicAndMotion {
                 ui.add_enabled_ui(!l.locked,|ui|{
                     if (icons::button(ui,"anicraft-insert-keyframe","Insert keyframe (F6)",false)||(ui.is_enabled()&&!ui.ctx().egui_wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::F6)&&!i.modifiers.shift))) && let Some(k)=l.held(t.frame).cloned(){l.keys.entry(t.frame).or_insert(k);}
                     let can_delete=t.frame>1 && l.keys.contains_key(&t.frame);
@@ -200,7 +205,11 @@ impl<D:Clone> Workspace<D>{
                     if let Some((_,key))=l.keys.range_mut(..=t.frame).next_back(){motion_editor::mode(ui,&mut key.tween,&mut key.motion);}
                 });
             }
-            ui.separator();ui.label(&scene.layers[t.layer].name);
+            ui.label(&l.name);
+            if icons::button(ui,if l.locked{"lock"}else{"lock-open"},"Lock layer",l.locked){l.locked=!l.locked;}
+            if t.motion{
+                motion_editor::channel_menu(ui,egui::Id::unique(("workspace_motion_filter",t.id,t.scene,t.layer)),&l.animation,t.frame);
+            }
         }));
         let scene_names:Vec<_>=doc.scenes.iter().enumerate().filter(|(i,_)|*i!=t.scene).map(|(_,s)|s.name.clone()).collect();
         let scene=&mut doc.scenes[t.scene];
@@ -255,7 +264,7 @@ impl<D:Clone> Workspace<D>{
         let prev=t.frame;
         lower.push_id((t.id,t.scene),|ui|{
             if t.motion{
-                ui.push_id(t.layer,|ui|motion_editor::show(ui,&mut scene.layers[t.layer],&mut t.frame,scene.frames));
+                ui.push_id(t.layer,|ui|motion_editor::show_workspace(ui,&mut scene.layers[t.layer],&mut t.frame,scene.frames,egui::Id::unique(("workspace_motion_filter",t.id,t.scene,t.layer))));
             }else{
                 let rect=ui.available_rect_before_wrap();
                 let mut body=pane(ui,"tracks",rect);

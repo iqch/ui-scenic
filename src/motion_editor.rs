@@ -16,6 +16,11 @@ pub fn show<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32){
     editor(ui,layer,frame,frames,None,None,&[]);
 }
 
+/// Workspace transport owns the channel selector; use its filter in the graph.
+pub fn show_workspace<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,id:egui::Id){
+    editor(ui,layer,frame,frames,None,Some(id),&[]);
+}
+
 pub type ChannelChoices=std::collections::BTreeMap<String,Vec<(u64,String)>>;
 
 /// Use the same graph and property list, with keys authored by value changes.
@@ -123,7 +128,7 @@ fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Op
         let locked=layer.locked;
         let l=&mut layer.animation;
         let independent_id=ui.scope_id().with("independent_mode");
-        let mut independent=changes_only || ui.data_mut(|d|d.get_temp::<bool>(independent_id)).unwrap_or(true);
+        let mut independent=external.is_some() || changes_only || ui.data_mut(|d|d.get_temp::<bool>(independent_id)).unwrap_or(true);
         let filter_id=external.unwrap_or_else(||ui.scope_id().with("channel_filter"));
         if external.is_none(){ui.horizontal(|ui|{
             if !changes_only {ui.selectable_value(&mut independent,true,"Channels");
