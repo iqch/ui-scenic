@@ -1,4 +1,4 @@
-# ui-scenic · UI-R34
+# ui-scenic · UI-R36
 
 Общий каркас Any Crafts для egui 0.37. Пакет ui-scenic, импорт ui_scenic. Зависимость потребителя в Cargo.toml
 
@@ -124,3 +124,10 @@ Workspace: общий transport с именем слоя, замком и Channe
 Configurable Workspace tween controls: MotionOnly by default; ClassicAndMotion enables frame keys and span tween selection.
 
 Explicit Set Key context menu for supported animated properties.
+
+### UI-R35
+Compact Motion Editor channel list, no inline value fields, draggable divider.
+
+
+### UI-R36
+Preserve the final deleted scalar key as a serialized constant without an animation key.

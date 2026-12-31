@@ -107,6 +107,7 @@ impl KeyMap {
 #[derive(Clone,Debug,Default,PartialEq,Serialize,Deserialize)]
 pub struct ScalarCurve {
     pub keys:KeyMap,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub constant:Option<f32>,
     #[serde(default)] pub discrete:bool,
     #[serde(default)] pub pre:PostExtrapolation,
     #[serde(default)] pub post:PostExtrapolation,
@@ -124,11 +125,14 @@ pub struct ScalarKey {
 pub enum Interpolation {Hold,#[default] Linear,Bezier}
 impl ScalarKey {pub fn new(value:f32)->Self {Self{split:false,value,interpolation:Interpolation::Linear,incoming:[-1.,0.],outgoing:[1.,0.]}}}
 impl ScalarCurve {
+    pub fn delete_key(&mut self,time:&Time){
+        if let Some(key)=self.keys.remove(time) {if self.keys.is_empty(){self.constant=Some(key.value);}}
+    }
     pub fn sample(&self,frame:u32)->Option<f32> {self.sample_at(frame as f32)}
     pub fn sample_at(&self,t:f32)->Option<f32> {
         if !t.is_finite(){return None}
         let frame=Time::new(t.max(1.));
-        let (&first,initial)=self.keys.first_key_value()?;
+        let Some((&first,initial))=self.keys.first_key_value() else{return self.constant};
         if frame<=first {
             let slope=if !self.discrete && self.pre==PostExtrapolation::Slope {
                 self.keys.iter().nth(1).map_or(0.,|(&next,b)|match initial.interpolation {

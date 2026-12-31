@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R34'
-$commitMessage = 'UI-R34: Configure workspace tween policy'
+$revision = 'UI-R36'
+$commitMessage = 'UI-R36: Preserve final deleted key value'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
