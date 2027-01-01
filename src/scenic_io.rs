@@ -15,7 +15,7 @@ fn set(p: &mut Prim, name: &str, ty: &str, value: Value) {
     p.properties.insert(name.into(), Property { type_name: ty.into(), value });
 }
 fn get<'a>(p: &'a Prim, name: &str) -> Option<&'a Value> { p.properties.get(name).map(|p| &p.value) }
-fn name(p: &Prim) -> String { match get(p,"displayName") { Some(Value::String(s)) => s.clone(), _ => p.name.clone() } }
+fn name(p: &Prim) -> String { p.name.clone() }
 fn number(v: &Value) -> Option<u32> { match v { Value::Atom(s) => s.parse().ok(), _ => None } }
 fn atom(v: impl ToString) -> Value { Value::Atom(v.to_string()) }
 fn flag(p: &Prim, key: &str, default: bool) -> bool { match get(p,key) { Some(Value::Atom(s)) => s.parse().unwrap_or(default), _ => default } }
@@ -23,7 +23,8 @@ fn pair(p: &Prim, key: &str) -> Option<[u32;2]> { match get(p,key)? { Value::Tup
 fn json<T: serde::de::DeserializeOwned>(p: &Prim, key: &str) -> Result<Option<T>> { match get(p,key) { None => Ok(None), Some(Value::String(s)) => serde_json::from_str(s).map(Some).map_err(|e| Error(e.to_string())), _ => Err(error("invalid editor property")) } }
 fn fresh(kind: &str, name: &str) -> Prim { Prim { specifier:"def".into(),kind:kind.into(),name:name.into(),..Prim::default() } }
 fn unique(children: &[Prim], prefix: &str) -> String { (1..).map(|i|format!("{prefix}{i}")).find(|n| !children.iter().any(|p| &p.name==n)).unwrap() }
-fn named(p: &mut Prim, display: &str) { set(p,"displayName","string",Value::String(display.into())); }
+fn named(p: &mut Prim, name: &str) { p.name=name.into(); p.properties.remove("displayName"); }
+fn strip_display_names(p: &mut Prim) { p.properties.remove("displayName"); for child in &mut p.children { strip_display_names(child); } }
 fn scope(p: &Prim) -> Option<&Prim> {
     p.children.iter().find(|n| n.kind=="Scope" && n.name=="Animation" && n.specifier=="def")
 }
@@ -373,7 +374,7 @@ impl<D: ScenicData> Document<D> {
         let mut out=self.scenic_source.clone().unwrap_or_default();
         let index=out.roots.iter().position(|p|p.kind=="Document"&&p.specifier=="def");
         let mut root=index.map(|i|out.roots[i].clone()).unwrap_or_else(||fresh("Document","Document"));
-        named(&mut root,&self.title); set(&mut root,"size","int2",Value::Tuple(self.size.iter().map(|v|atom(*v)).collect()));
+        root.properties.remove("displayName"); set(&mut root,"size","int2",Value::Tuple(self.size.iter().map(|v|atom(*v)).collect()));
         if let Some(f)=self.fps {set(&mut root,"fps","float",atom(f));} else {root.properties.remove("fps");}
         root.children.retain(|p|p.kind!="Scene"||p.specifier!="def");
         let reserved:Vec<_>=self.scenes.iter().filter_map(|s|s.scenic_source.clone()).collect();
@@ -396,7 +397,7 @@ impl<D: ScenicData> Document<D> {
             }
             root.children.push(p);
         }
-        if let Some(i)=index {out.roots[i]=root;}else{out.roots.push(root);} out.validate_names()?; Ok(out)
+        if let Some(i)=index {out.roots[i]=root;}else{out.roots.push(root);} for p in &mut out.roots { strip_display_names(p); } out.validate_names()?; Ok(out)
     }
     pub fn write_scenic(&self) -> Result<String> { Ok(scenic::write(&self.to_scenic()?)) }
     /// Refresh the retained source after saving, so newly allocated paths stay stable.
