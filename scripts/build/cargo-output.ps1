@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R61'
-$commitMessage = 'UI-R61: Restore shared FPS control'
+$revision = 'UI-R63'
+$commitMessage = 'UI-R63: Hide structural key markers on motion layers'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

@@ -590,7 +590,8 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
                     tracks.add(egui::Shape::convex_polygon(vec![center-vec2(d,0.),center-vec2(0.,d),center+vec2(d,0.),center+vec2(0.,d)],T.ink,Stroke::new(1.,T.text)));
                 }
             }
-            for (&f,_) in l.keys.range(lo..=hi){
+            for (&f,k) in l.keys.range(lo..=hi){
+                if k.tween && k.motion.is_some(){continue;}
                 let radius=(cell*0.38).clamp(1.,4.);
                 let center=pos2(x(f),y);
                 tracks.circle_filled(center,radius,if l.visible{T.ink}else{T.text});
