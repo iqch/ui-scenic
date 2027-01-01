@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R57'
-$commitMessage = 'UI-R57: Explicit Classic tween token'
+$revision = 'UI-R58'
+$commitMessage = 'UI-R58: Full curve names in Motion Editor'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

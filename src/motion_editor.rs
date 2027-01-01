@@ -3,6 +3,8 @@ use crate::motion::Time;
 use std::collections::{BTreeSet,BTreeMap};
 type Palette=BTreeMap<String,C>;
 type EditSet=BTreeSet<String>;
+pub type CurveNames=BTreeMap<u64,String>;
+pub fn set_curve_names(ui:&Ui,id:egui::Id,names:CurveNames){ui.data_mut(|d|d.insert_temp(id.with("curve_names"),names));}
 use crate::motion::{MotionCurve,PostExtrapolation};
 pub fn mode(ui:&mut Ui,tween:&mut bool,motion:&mut Option<MotionCurve>){
     let mut mode=if !*tween{0}else if motion.is_some(){2}else{1};
@@ -96,6 +98,7 @@ fn catalog(l:&Animation,f:u32)->Vec<(String,f32)>{
 }
 pub fn channel_menu(ui:&mut Ui,filter_id:egui::Id,l:&Animation,f:u32){
             let values=catalog(l,f);
+            let names=ui.data(|d|d.get_temp::<CurveNames>(filter_id.with("curve_names"))).unwrap_or_default();
             let mut hidden=ui.data(|d|d.get_temp::<Vec<String>>(filter_id)).unwrap_or_default();
             let mut query=ui.data(|d|d.get_temp::<String>(filter_id.with("query"))).unwrap_or_default();
             let count=values.iter().filter(|(n,_)|!hidden.contains(n)).count();
@@ -114,20 +117,15 @@ pub fn channel_menu(ui:&mut Ui,filter_id:egui::Id,l:&Animation,f:u32){
                 let needle=query.to_lowercase();
                 egui::ScrollArea::vertical().max_height(300.).show(ui,|ui|{
                     for (name,_) in &values {
-                        if !name.to_lowercase().contains(&needle) && !channel_label(name).to_lowercase().contains(&needle){continue;}
+                        if !name.to_lowercase().contains(&needle) && !channel_label(name,&names).to_lowercase().contains(&needle){continue;}
                         let mut on=!hidden.contains(name);
-                        if ui.checkbox(&mut on,channel_label(name)).changed(){if on{hidden.retain(|n|n!=name);}else{hidden.push(name.clone());}}
+                        if ui.checkbox(&mut on,channel_label(name,&names)).changed(){if on{hidden.retain(|n|n!=name);}else{hidden.push(name.clone());}}
                     }
                 });
             });
             ui.data_mut(|d|{d.insert_temp(filter_id,hidden.clone());d.insert_temp(filter_id.with("query"),query);});
 }
 fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Option<&ChannelChoices>,external:Option<egui::Id>,bands:&[Band]){
-    layer.animation.prune_empty_channels();
-    edit_contents(ui,layer,frame,frames,choices,external,bands);
-    layer.animation.prune_empty_channels();
-}
-fn edit_contents<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Option<&ChannelChoices>,external:Option<egui::Id>,bands:&[Band]){
         let changes_only=choices.is_some();
         let f=*frame;
         let locked=layer.locked;
@@ -141,6 +139,7 @@ fn edit_contents<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,cho
             ui.separator();ui.strong(&layer.name);
             if independent {channel_menu(ui,filter_id,l,f);}
         });}
+        let names=ui.data(|d|d.get_temp::<CurveNames>(filter_id.with("curve_names"))).unwrap_or_default();
         let hidden=ui.data(|d|d.get_temp::<Vec<String>>(filter_id)).unwrap_or_default();
         let values=catalog(l,f);
         if !changes_only {ui.data_mut(|d|d.insert_temp(independent_id,independent));}
@@ -212,7 +211,7 @@ fn edit_contents<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,cho
                         let text_rect=Rect::from_min_max(box_rect.min+vec2(15.,0.),box_rect.max);
                         let font=egui::FontId::proportional(12.);
                         let ink=if keyed{ACCENT}else{T.text};
-                        let mut text=channel_label(name);
+                        let mut text=channel_label(name,&names);
                         let width=(text_rect.width()-2.).max(0.);
                         if paint.layout_no_wrap(text.clone(),font.clone(),ink).size().x>width {
                             while !text.is_empty() && paint.layout_no_wrap(format!("{text}..."),font.clone(),ink).size().x>width {text.pop();}
@@ -223,7 +222,7 @@ fn edit_contents<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,cho
                         paint.text(at,egui::Align2::LEFT_CENTER,&text,font.clone(),ink);
                         if keyed{paint.text(at+vec2(0.65,0.),egui::Align2::LEFT_CENTER,&text,font,ink);}
                         if label.clicked(){if !edit{saved=None;edits.insert(name.clone());}selected=name.clone();ui.data_mut(|d|d.remove::<Picks>(id.with("keys")));}
-                        label.on_hover_text(channel_label(name));
+                        label.on_hover_text(channel_label(name,&names));
                     });});}
                 });
             }
@@ -235,11 +234,11 @@ fn edit_contents<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,cho
             ui.data_mut(|d|{if let Some(state)=saved{d.insert_temp(isolate,state);}else{d.remove::<(String,EditSet)>(isolate);}});
             let mut values=values;
             if isolated{values.retain(|(n,_)|edits.contains(n));}
-            graph(&mut child,id,l,&values,&mut selected,frame,frames,locked,choices,&edits,&palette,bands);
+            graph(&mut child,id,l,&values,&mut selected,frame,frames,locked,choices,&edits,&palette,bands,&names);
             ui.data_mut(|d|d.insert_temp(id,selected));
             return;
         }
-        let channels:Vec<_>=l.defaults.keys().map(|n|(n.clone(),channel_label(n))).collect();
+        let channels:Vec<_>=l.defaults.keys().map(|n|(n.clone(),channel_label(n,&names))).collect();
         let span={
             let end=layer.keys.last_key_value().map(|(&n,_)|n).unwrap_or(f);
             let at=if f>=end && layer.keys.len()>1 {end-1}else{f};
@@ -264,7 +263,7 @@ fn edit_contents<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,cho
             let curve=if selected.is_empty(){base}else{&mut local};
             ui.horizontal(|ui|{
                 if ui.button("Linear").clicked(){curve.0=MotionCurve::default().0;}
-                for (i,v) in curve.0.iter_mut().enumerate(){ui.add(crate::numeric_drag::DragValue::new(v).speed(0.01).range(0.0..=1.0).prefix(["X1 ","Y1 ","X2 ","Y2 "][i]));}
+                for (i,v) in curve.0.iter_mut().enumerate(){ui.add(egui::DragValue::new(v).speed(0.01).range(0.0..=1.0).prefix(["X1 ","Y1 ","X2 ","Y2 "][i]));}
             });
             if !selected.is_empty() {egui::ComboBox::from_id_salt("post_extrapolation").selected_text(match curve.1 {PostExtrapolation::Hold=>"Hold",PostExtrapolation::Slope=>"Slope"}).show_ui(ui,|ui|{
                 ui.selectable_value(&mut curve.1,PostExtrapolation::Hold,"Hold");
@@ -289,10 +288,10 @@ fn nice_step(span:f32)->f32 {
 fn diamond(p:&egui::Painter,c:Pos2,r:f32,fill:C,stroke:Stroke){
     p.add(egui::Shape::convex_polygon(vec![c+vec2(0.,-r),c+vec2(r,0.),c+vec2(0.,r),c+vec2(-r,0.)],fill,stroke));
 }
-fn channel_label(name:&str)->String {
-    if let Some((prefix,part))=name.split_once("/transform/"){
-        let id=prefix.strip_prefix("curve/").unwrap_or(prefix);
-        return format!("#{id} {}",part.replace('/'," "));
+fn channel_label(name:&str,names:&CurveNames)->String {
+    if let Some((id,part))=name.strip_prefix("curve/").and_then(|n|n.split_once('/')) {
+        let object=id.parse::<u64>().ok().and_then(|id|names.get(&id)).cloned().unwrap_or_else(||format!("Curve_{id}"));
+        return format!("{object} {}",part.strip_prefix("transform/").unwrap_or(part).replace('/'," "));
     }
     name.replace('/'," / ")
 }
@@ -358,7 +357,7 @@ fn retime(l:&mut Animation,keys:&mut Picks,source:&Clip,dx:f32,dy:f32,bands:&[Ba
 struct Drag {
     from:Pos2, kind:u8, key:(String,Time), source:Clip, old:Picks, view:[f32;4],
 }
-fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected:&mut String,frame:&mut u32,frames:u32,locked:bool,choices:Option<&ChannelChoices>,edits:&EditSet,palette:&Palette,bands:&[Band]){
+fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected:&mut String,frame:&mut u32,frames:u32,locked:bool,choices:Option<&ChannelChoices>,edits:&EditSet,palette:&Palette,bands:&[Band],names:&CurveNames){
     if values.is_empty(){ui.label("Choose channels in the filter.");return}
     let kid=id.with("keys");
     let mut keys=ui.data(|d|d.get_temp::<Picks>(kid)).unwrap_or_default();
@@ -397,13 +396,13 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
                                 egui::ComboBox::from_id_salt("choice").width(65.).selected_text(label).show_ui(ui,|ui|{
                                     for (v,label) in items{ui.selectable_value(&mut value,*v as f32,label.as_str());}
                                 });
-                            }else if c.discrete{let mut on=value>=0.5;if ui.checkbox(&mut on,"").changed(){value=if on{1.}else{0.};}}else{ui.add_sized([65.,20.],crate::numeric_drag::DragValue::new(&mut value).speed(0.01).max_decimals(6));}
+                            }else if c.discrete{let mut on=value>=0.5;if ui.checkbox(&mut on,"").changed(){value=if on{1.}else{0.};}}else{ui.add_sized([65.,20.],egui::DragValue::new(&mut value).speed(0.01).max_decimals(6));}
                 if value.is_finite(){k.value=value;}
             }
         }
         if let Some(first)=keys.first().map(|(_,t)|t.get()){
             let mut t=first;
-            if ui.add(crate::numeric_drag::DragValue::new(&mut t).range(1.0..=f32::MAX).speed(0.01).prefix("Time ").max_decimals(5)).changed() && t.is_finite(){
+            if ui.add(egui::DragValue::new(&mut t).range(1.0..=f32::MAX).speed(0.01).prefix("Time ").max_decimals(5)).changed() && t.is_finite(){
                 let source=snapshot(l,&keys);
                 let _=retime(l,&mut keys,&source,t-first,0.,bands);
             }
@@ -463,17 +462,8 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
         if left+w>left && bottom+h>bottom{[left,left+w,bottom,bottom+h]}else{v}
     };
     if let Some(q)=res.hover_pos() && drag.is_none(){
-        let (wheel,ctrl,alt)=ui.input(|i|{
-            let delta=if i.modifiers.ctrl || i.modifiers.alt {
-                i.events.iter().map(|e|match e{
-                    egui::Event::MouseWheel{delta,unit,..}=> (delta.y+delta.x)*match unit{
-                        egui::MouseWheelUnit::Point=>1.,egui::MouseWheelUnit::Line=>32.,_=>r.width()
-                    },_=>0.
-                }).sum::<f32>()
-            }else{i.smooth_scroll_delta.y};
-            (delta,i.modifiers.ctrl,i.modifiers.alt)
-        });
-        if wheel!=0.{let z=(-wheel*0.006).clamp(-2.,2.).exp();view=if ctrl{nav(view,q,0.,0.,z,1.)}else if alt{nav(view,q,wheel,0.,1.,1.)}else{nav(view,q,0.,0.,z,z)};}
+        let wheel=ui.input(|i|i.smooth_scroll_delta.y);
+        if wheel!=0.{let z=(-wheel*0.006).clamp(-2.,2.).exp();view=nav(view,q,0.,0.,z,z);}
     }
     if let Some(d)=&drag && d.kind>=6 && let Some(q)=res.interact_pointer_pos(){
         let delta=q-d.from;
@@ -620,7 +610,7 @@ fn graph(ui:&mut Ui,id:egui::Id,l:&mut Animation,values:&[(String,f32)],selected
     if let Some((name,color,q))=hover && !res.dragged(){
         let at=exact(q.x);
         let value=l.scalar_channels.get(name).and_then(|c|c.sample_at(at)).or_else(||l.defaults.get(name).copied()).unwrap_or_default();
-        let label=format!("{}   f {:.3}    {:.4}",channel_label(name),at,value);
+        let label=format!("{}   f {:.3}    {:.4}",channel_label(name,names),at,value);
         let galley=p.layout_no_wrap(label,egui::FontId::proportional(13.),C::WHITE);
         let size=galley.size()+vec2(32.,12.);
         let corner=pos2((q.x+14.).min(rect.right()-size.x).max(rect.left()),if q.y+size.y+18.>rect.bottom(){q.y-size.y-12.}else{q.y+16.});

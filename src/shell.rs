@@ -23,6 +23,7 @@ impl PropertyPane<'_>{
 }
 pub trait Extension<D>{
     fn new_layer(&mut self)->D;
+    fn curve_names(&self,_layer:&Layer<D>,_frame:u32)->motion_editor::CurveNames{Default::default()}
     fn properties(&mut self,_pane:&mut PropertyPane<'_>,_layer:&mut Layer<D>,_frame:u32){}
     fn stage(&mut self,stage:&Stage,scene:&mut Scene<D>,layer:&mut usize,frame:u32,tool:&str);
     fn menu(&mut self,_ui:&mut Ui,_workspace:&mut Workspace<D>){}
@@ -192,8 +193,7 @@ impl<D:Clone> Workspace<D>{
                 if icons::button(ui,"rotate-cw","Loop",t.looping){t.looping=!t.looping;}
                 ui.separator();
                 if prev!=t.frame{t.clock=None;}
-                if let Some(fps)=doc.fps.as_mut(){fps_control(ui,fps);}
-                ui.label(format!("{:.2} s",(t.frame-1) as f32/rate as f32));
+                ui.label(format!("{rate:.3} fps   {:.2} s",(t.frame-1) as f32/rate as f32));
             }
             ui.separator();
             let l=&mut scene.layers[t.layer];
@@ -206,11 +206,12 @@ impl<D:Clone> Workspace<D>{
                     if let Some((_,key))=l.keys.range_mut(..=t.frame).next_back(){motion_editor::mode(ui,&mut key.tween,&mut key.motion);}
                 });
             }
-            if timed {crate::motion::auto_key_button(ui); }
-            if icons::button(ui,if l.locked{"lock"}else{"lock-open"},"Lock layer",l.locked){l.locked=!l.locked;}
             ui.label(&l.name);
+            if icons::button(ui,if l.locked{"lock"}else{"lock-open"},"Lock layer",l.locked){l.locked=!l.locked;}
             if t.motion{
-                motion_editor::channel_menu(ui,egui::Id::unique(("workspace_motion_filter",t.id,t.scene,t.layer)),&l.animation,t.frame);
+                let id=egui::Id::unique(("workspace_motion_filter",t.id,t.scene,t.layer));
+                motion_editor::set_curve_names(ui,id,host.curve_names(l,t.frame));
+                motion_editor::channel_menu(ui,id,&l.animation,t.frame);
             }
         }));
         let scene_names:Vec<_>=doc.scenes.iter().enumerate().filter(|(i,_)|*i!=t.scene).map(|(_,s)|s.name.clone()).collect();
@@ -240,7 +241,7 @@ impl<D:Clone> Workspace<D>{
                         theme::row(ui,"Scene",|ui|{identifier_edit(ui,&mut scene.name,&scene_names);});
                         theme::row(ui,"Size",|ui|{for (v,label) in doc.size.iter_mut().zip(["W ","H "]){ui.add(crate::numeric_drag::DragValue::new(v).prefix(label).range(1..=100000));}});
                         if let Some(rate)=&mut doc.fps{
-                            theme::row(ui,"FPS",|ui|{if fps_control(ui,rate).changed(){t.clock=None;}});
+                            theme::row(ui,"FPS",|ui|{if ui.add(crate::numeric_drag::DragValue::new(rate).speed(0.001).max_decimals(6).range(1.0..=240.0)).changed(){t.clock=None;}});
                             theme::row(ui,"Length",|ui|{ui.add(crate::numeric_drag::DragValue::new(&mut scene.frames).range(1..=100000));});
                             t.frame=t.frame.min(scene.frames);
                         }
@@ -267,6 +268,7 @@ impl<D:Clone> Workspace<D>{
         let prev=t.frame;
         lower.push_id((t.id,t.scene),|ui|{
             if t.motion{
+                motion_editor::set_curve_names(ui,egui::Id::unique(("workspace_motion_filter",t.id,t.scene,t.layer)),host.curve_names(&scene.layers[t.layer],t.frame));
                 ui.push_id(t.layer,|ui|motion_editor::show_workspace(ui,&mut scene.layers[t.layer],&mut t.frame,scene.frames,egui::Id::unique(("workspace_motion_filter",t.id,t.scene,t.layer))));
             }else{
                 let rect=ui.available_rect_before_wrap();
@@ -372,12 +374,7 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     let max_y=(total-viewport).max(0.);
     let gutter=if max_y>0.{12.}else{0.};
     let size=vec2(size.x-gutter,size.y);
-    let divider=key.with("header_width");
-    let minimum=s.layers.iter().enumerate().map(|(i,l)|{
-        let depth=motion.as_ref().and_then(|t|t.depth.get(i)).copied().unwrap_or(0);
-        112. + depth as f32*12. + ui.painter().layout_no_wrap(l.name.clone(),egui::FontId::proportional(13.),T.text).size().x
-    }).fold(120_f32,f32::max);
-    let left=if timed{ui.data(|d|d.get_temp::<f32>(divider)).unwrap_or((size.x*0.35).clamp(160.,285.)).max(minimum).min((size.x-40.).max(1.))}else{size.x};
+    let left=if timed{(size.x*0.35).clamp(160.,285.).min(size.x-1.)}else{size.x};
     let width=size.x-left;
     let (rect,_)=ui.allocate_exact_size(size,Sense::hover());
     let split=rect.left()+left;
@@ -388,14 +385,6 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         let ruler_hit=ui.interact(Rect::from_min_max(pos2(split,rect.top()),pos2(rect.right(),top)),key.with("ruler"),Sense::click_and_drag());
         if ruler_hit.is_pointer_button_down_on() || ruler_hit.drag_stopped() || ruler_hit.clicked() || (ruler_hit.hovered() && !rows_hit.dragged() && !rows_hit.drag_stopped()){ruler_hit}else{rows_hit}
     }else{rows_hit};
-    if timed{
-        let grip=Rect::from_min_max(pos2(split-3.,rect.top()),pos2(split+3.,rect.bottom()));
-        let handle=ui.interact(grip,divider,Sense::drag()).on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
-        if handle.dragged() && let Some(q)=handle.interact_pointer_pos(){
-            ui.data_mut(|d|d.insert_temp(divider,(q.x-rect.left()).max(minimum).min((size.x-40.).max(1.))));
-            ui.ctx().request_repaint();
-        }
-    }
     if motion.as_ref().is_some_and(|t|t.reveal){offset.y=max_y;}
     let fit=timed && ui.is_enabled() && !ui.ctx().egui_wants_keyboard_input() &&
         ui.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Home)||i.consume_key(egui::Modifiers::NONE,egui::Key::F));
@@ -631,7 +620,6 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             ruler.text(center,egui::Align2::CENTER_CENTER,frame.to_string(),theme::font(theme::Type::Caption),T.ink);
         }
     }
-    if timed {p.vline(split,rect.y_range(),Stroke::new(1.5,T.control_edge));}
     ui.data_mut(|d|{if let Some(value)=rename{d.insert_temp(rename_key,value);}else{d.remove::<(usize,String)>(rename_key);}});
 }
 
@@ -652,11 +640,4 @@ pub fn identifier_edit(ui:&mut Ui,name:&mut String,others:&[String]) {
     if response.has_focus(){ui.data_mut(|d|d.insert_temp(id,draft.clone()));}
     if response.lost_focus(){if valid && !ui.input(|i|i.key_pressed(egui::Key::Escape)){*name=draft;}ui.data_mut(|d|d.remove::<String>(id));}
     if !valid{response.on_hover_text("Expected a unique ASCII identifier");}
-}
-
-pub fn fps_control(ui:&mut Ui,rate:&mut f64)->egui::Response{
-    let mut value=*rate as f32;
-    let response=ui.add(crate::numeric_drag::DragValue::new(&mut value).speed(0.01).max_decimals(3).range(1.0..=240.0).suffix(" fps"));
-    if response.changed(){*rate=(f64::from(value)*1000.).round()/1000.;}
-    response
 }
