@@ -260,7 +260,7 @@ pub fn channel_control(ui:&mut egui::Ui,state:PropertyState,writable:bool,
 
 /// Application-wide UI preference, independent of the document and undo.
 pub fn auto_key(ctx:&egui::Context)->bool {
-    ctx.data(|d|d.get_temp::<bool>(egui::Id::unique("scenic.auto_key"))).unwrap_or(true)
+    ctx.data(|d|d.get_temp::<bool>(egui::Id::unique("scenic.auto_key"))).unwrap_or(false)
 }
 pub fn auto_key_button(ui:&mut egui::Ui){
     let enabled=auto_key(ui.ctx());
