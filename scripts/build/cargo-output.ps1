@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R60'
-$commitMessage = 'UI-R60: Restore Auto Key in shared transport'
+$revision = 'UI-R61'
+$commitMessage = 'UI-R61: Restore shared FPS control'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

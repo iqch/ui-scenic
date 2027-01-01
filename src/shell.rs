@@ -1,6 +1,11 @@
 use super::*;
 use std::time::{Instant,Duration};
 
+/// Shared editable frame rate control for application timelines.
+pub fn fps_control(ui:&mut Ui,rate:&mut f64)->egui::Response{
+    ui.add(crate::numeric_drag::DragValue::new(rate).speed(0.001).max_decimals(3).range(1.0..=240.0).suffix(" fps"))
+}
+
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum Mode {Sdi,Mdi}
 pub struct Tool {pub id:String,pub label:String,pub icon:String}
@@ -243,7 +248,7 @@ impl<D:Clone> Workspace<D>{
                         theme::row(ui,"Scene",|ui|{identifier_edit(ui,&mut scene.name,&scene_names);});
                         theme::row(ui,"Size",|ui|{for (v,label) in doc.size.iter_mut().zip(["W ","H "]){ui.add(crate::numeric_drag::DragValue::new(v).prefix(label).range(1..=100000));}});
                         if let Some(rate)=&mut doc.fps{
-                            theme::row(ui,"FPS",|ui|{if ui.add(crate::numeric_drag::DragValue::new(rate).speed(0.001).max_decimals(6).range(1.0..=240.0)).changed(){t.clock=None;}});
+                            theme::row(ui,"FPS",|ui|{if ui.add(crate::numeric_drag::DragValue::new(rate).speed(0.001).max_decimals(3).range(1.0..=240.0)).changed(){t.clock=None;}});
                             theme::row(ui,"Length",|ui|{ui.add(crate::numeric_drag::DragValue::new(&mut scene.frames).range(1..=100000));});
                             t.frame=t.frame.min(scene.frames);
                         }
