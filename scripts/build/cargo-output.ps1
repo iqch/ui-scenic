@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R63'
-$commitMessage = 'UI-R63: Hide structural key markers on motion layers'
+$revision = 'UI-R64'
+$commitMessage = 'UI-R64: Host MDI layout and mixed timeline spans'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

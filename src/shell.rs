@@ -359,14 +359,14 @@ pub struct MotionTracks {
 
 /// The host places track actions in the left side of the ruler.
 pub fn motion_timeline<D>(ui:&mut Ui,_tools:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,tracks:&mut MotionTracks){
-    timeline_impl(ui,s,active,frame,cell,true,true,Some(tracks));
+    timeline_impl(ui,s,active,frame,cell,true,true,Some(tracks),None);
 }
 
 fn timeline_body<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,timed:bool,tools:bool){
-    timeline_impl(ui,s,active,frame,cell,timed,tools,None);
+    timeline_impl(ui,s,active,frame,cell,timed,tools,None,None);
 }
 
-fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,timed:bool,tools:bool,mut motion:Option<&mut MotionTracks>){
+fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,cell:&mut f32,timed:bool,tools:bool,mut motion:Option<&mut MotionTracks>,mut mixed:Option<&mut MixedTimeline>){
     let count=s.frames.max(1);
     let zoom=cell;
     let mut cell=(*zoom).clamp(0.0001,96.);
@@ -381,7 +381,16 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     let max_y=(total-viewport).max(0.);
     let gutter=if max_y>0.{12.}else{0.};
     let size=vec2(size.x-gutter,size.y);
-    let left=if timed{(size.x*0.35).clamp(160.,285.).min(size.x-1.)}else{size.x};
+    let mut left=if timed{(size.x*0.35).clamp(160.,285.).min(size.x-1.)}else{size.x};
+    if mixed.is_some() {
+        let handle=key.with("column_width");
+        let max=(size.x-54.).max(1.);
+        let min=s.layers.iter().enumerate().map(|(i,l)|{
+            let depth=motion.as_ref().and_then(|t|t.depth.get(i)).copied().unwrap_or(0);
+            ui.painter().layout_no_wrap(l.name.clone(),egui::FontId::proportional(13.),T.text).size().x+112.+depth as f32*12.
+        }).fold(155_f32,f32::max).min(max);
+        left=ui.data(|d|d.get_temp::<f32>(handle)).unwrap_or(left).clamp(min,max);
+    }
     let width=size.x-left;
     let (rect,_)=ui.allocate_exact_size(size,Sense::hover());
     let split=rect.left()+left;
@@ -392,6 +401,14 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         let ruler_hit=ui.interact(Rect::from_min_max(pos2(split,rect.top()),pos2(rect.right(),top)),key.with("ruler"),Sense::click_and_drag());
         if ruler_hit.is_pointer_button_down_on() || ruler_hit.drag_stopped() || ruler_hit.clicked() || (ruler_hit.hovered() && !rows_hit.dragged() && !rows_hit.drag_stopped()){ruler_hit}else{rows_hit}
     }else{rows_hit};
+    if mixed.is_some(){
+        let handle=key.with("column_width");
+        let hit=Rect::from_min_max(pos2(split-3.,rect.top()),pos2(split+3.,rect.bottom()));
+        let drag=ui.interact(hit,handle,Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+        if drag.dragged() && let Some(pt)=drag.interact_pointer_pos(){
+            ui.data_mut(|d|d.insert_temp(handle,pt.x-rect.left()));
+        }
+    }
     if motion.as_ref().is_some_and(|t|t.reveal){offset.y=max_y;}
     let fit=timed && ui.is_enabled() && !ui.ctx().egui_wants_keyboard_input() &&
         ui.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Home)||i.consume_key(egui::Modifiers::NONE,egui::Key::F));
@@ -448,6 +465,10 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
     ui.data_mut(|d|d.insert_temp(key,offset));
     let x=|f:u32|split+(f as f32-0.5)*cell-offset.x;
     let at=|px:f32|(((px-split+offset.x)/cell).floor().max(0.) as u32).saturating_add(1).min(count);
+    if let Some(g)=mixed.as_deref_mut(){
+        g.split=split;
+        g.origin=split-offset.x;
+    }
     let lo=at(split);let hi=at(rect.right());
     let rename_key=key.with("layer_rename");
     let mut rename=ui.data(|d|d.get_temp::<(usize,String)>(rename_key));
@@ -503,6 +524,10 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         let origin=ui.input(|i|i.pointer.press_origin()).unwrap_or(q);
         if timed && origin.x>=split {
             *frame=at(q.x.max(split));
+            if let Some(g)=mixed.as_deref_mut() && origin.y>=top {
+                let i=((origin.y-top+offset.y)/row) as usize;
+                if i<s.layers.len(){*active=i;g.cell=Some((i,*frame));g.double_click=r.double_clicked();}
+            }
         }else if r.clicked() && q.x<split && q.y>=top{
             let i=((q.y-top+offset.y)/row) as usize;
             if let Some(l)=s.layers.get_mut(i){
@@ -561,6 +586,31 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         }
         if timed{
             if let Some(t)=motion.as_ref(){
+                if let Some(g)=mixed.as_deref_mut(){
+                    g.rows.push((i,Rect::from_min_max(pos2(rect.left(),(y-14.).max(top)),pos2(rect.right(),(y+14.).min(rect.bottom())))));
+                    if let Some(spans)=g.spans.get(i){
+                        for span in spans.iter().filter(|a|a.end>lo && a.start<=hi){
+                            let color=match span.kind{SpanKind::Exposure=>T.span,SpanKind::Classic=>T.tween_shape,SpanKind::Motion=>T.tween_motion};
+                            let a=span.start.max(lo);
+                            let b=span.end.min(hi.saturating_add(1));
+                            let area=Rect::from_min_max(pos2(x(a)-cell/2.,y-11.),pos2(x(b)-cell/2.,y+11.));
+                            tracks.rect_filled(area,0.,if l.visible{color}else{color.gamma_multiply(0.67)});
+                            if cell>=3.{for f in a..b{tracks.vline(x(f)-cell/2.,area.y_range(),Stroke::new(1.,C::from_black_alpha(45)));}}
+                            let radius=(cell*0.38).clamp(1.,4.);
+                            if !matches!(span.kind,SpanKind::Motion) && span.start>=lo{
+                                tracks.circle_filled(pos2(x(span.start),y),radius,T.ink);
+                            }
+                            for &f in &span.properties{
+                                if f>=a && f<b{tracks.circle_filled(pos2(x(f),y),radius,T.ink);}
+                            }
+                        }
+                    }
+                    if let Some((first,last,a,b))=g.selection && (first..=last).contains(&i) && b>=lo && a<=hi {
+                        let area=Rect::from_min_max(pos2(x(a.max(lo))-cell/2.,y-12.),pos2(x(b.min(hi))+cell/2.,y+12.));
+                        tracks.rect_stroke(area,0.,Stroke::new(1.5,T.text),egui::StrokeKind::Inside);
+                    }
+                    continue;
+                }
                 if let Some(times)=t.times.get(i){
                     let fill=if times.is_empty(){T.span}else{T.tween_motion};
                     tracks.rect_filled(Rect::from_min_max(pos2(x(1)-cell/2.,y-11.),pos2(x(count)+cell/2.,y+11.)),0.,if l.visible{fill}else{fill.gamma_multiply(0.67)});
@@ -628,6 +678,7 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
             ruler.text(center,egui::Align2::CENTER_CENTER,frame.to_string(),theme::font(theme::Type::Caption),T.ink);
         }
     }
+    if mixed.is_some(){p.vline(split,rect.y_range(),Stroke::new(1.,T.text_dim));}
     ui.data_mut(|d|{if let Some(value)=rename{d.insert_temp(rename_key,value);}else{d.remove::<(usize,String)>(rename_key);}});
 }
 
@@ -648,4 +699,38 @@ pub fn identifier_edit(ui:&mut Ui,name:&mut String,others:&[String]) {
     if response.has_focus(){ui.data_mut(|d|d.insert_temp(id,draft.clone()));}
     if response.lost_focus(){if valid && !ui.input(|i|i.key_pressed(egui::Key::Escape)){*name=draft;}ui.data_mut(|d|d.remove::<String>(id));}
     if !valid{response.on_hover_text("Expected a unique ASCII identifier");}
+}
+
+/// The host owns document sessions, close prompts and the docking tree.
+/// Resolve the session after the tabs have processed activation.
+pub fn host_mdi<H>(ui:&mut Ui,host:&mut H,height:f32,chrome:C,
+    tabs:impl FnOnce(&mut H,&mut Ui),status:impl FnOnce(&mut H,&mut Ui),body:impl FnOnce(&mut H,&mut Ui)){
+    egui::Panel::top("document_tabs").exact_size(height).frame(egui::Frame::NONE.fill(chrome))
+        .show(ui,|ui|tabs(host,ui));
+    egui::Panel::bottom("status_bar").exact_size(28.).frame(egui::Frame::NONE.fill(chrome)
+        .inner_margin(egui::Margin::symmetric(8,2))).show(ui,|ui|status(host,ui));
+    body(host,ui);
+}
+
+#[derive(Clone,Copy)]
+pub enum SpanKind { Exposure, Classic, Motion }
+/// One-based start and exclusive end. Property keys are distinct from
+/// structural keys (MotionTracks::times), which alone support span retiming.
+pub struct Exposure {
+    pub start:u32, pub end:u32, pub kind:SpanKind, pub properties:Vec<u32>,
+}
+#[derive(Default)]
+pub struct MixedTimeline {
+    pub spans:Vec<Vec<Exposure>>,
+    pub rows:Vec<(usize,Rect)>,
+    pub split:f32, pub origin:f32,
+    pub cell:Option<(usize,u32)>, pub double_click:bool,
+    pub selection:Option<(usize,usize,u32,u32)>,
+}
+pub fn mixed_timeline<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
+    cell:&mut f32,tracks:&mut MotionTracks,grid:&mut MixedTimeline){
+    grid.rows.clear();
+    grid.cell=None;
+    grid.double_click=false;
+    timeline_impl(ui,s,active,frame,cell,true,true,Some(tracks),Some(grid));
 }
