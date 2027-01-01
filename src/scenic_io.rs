@@ -77,9 +77,6 @@ fn checked_time(t:f32)->Result<Time>{
 fn components(v:&Value)->Vec<&Value>{
     match v {Value::Tuple(a)|Value::Array(a)=>a.iter().flat_map(components).collect(),_=>vec![v]}
 }
-fn required<'a>(p:&'a Prim,n:&str)->Result<&'a Value>{
-    get(p,n).ok_or_else(||Error(format!("{}: missing {n}",p.name)))
-}
 fn numeric(v:&Value)->Result<f32>{
     match v {Value::Atom(a) if a=="true"=>Ok(1.),Value::Atom(a) if a=="false"=>Ok(0.),_=>scalar(v)}
 }
@@ -104,12 +101,12 @@ pub fn attribute_curves(doc:&scenic::Document,p:&Prim,name:&str)->Result<Vec<Opt
         Ok(Some(curve))
     }).collect()
 }
-fn encode_curve(name:&str,channels:&[Option<&ScalarCurve>])->Result<Prim>{
+fn encode_curve(name:&str,channels:&[Option<&ScalarCurve>],base:&[f64])->Result<Prim>{
     let tracks:Vec<_>=channels.iter().map(|slot|slot.map(|c|scenic::animation::Track{
         pre:motion::core_mode(c.pre),post:motion::core_mode(c.post),discrete:c.discrete,
         keys:c.keys.iter().map(motion::core_key).collect(),
     }).unwrap_or_default()).collect();
-    scenic::animation::curve_prim(name,&tracks)
+    scenic::animation::curve_prim_with_base(name,&tracks,base)
 }
 /// Default mapping for scalar, vector, colour and NURBS attributes.
 pub fn attribute_paths(owner:&Prim,relative:&str,name:&str)->Vec<String>{
@@ -136,7 +133,7 @@ fn write_base(v:&mut Value,ty:&str,values:&mut impl Iterator<Item=Option<f32>>)-
         _=>if let Some(Some(f))=values.next(){
             if !f.is_finite(){return Err(error("invalid base value"));}
             if numeric(v).ok()==Some(f){return Ok(());}
-            *v=if ty.starts_with("bool"){atom(f>=0.5)}else if ty.starts_with("uchar"){atom(f.round().clamp(0.,255.) as u8)}
+            *v=if ty.starts_with("bool"){atom(f>=0.5)}else if ty.starts_with("uchar") || ty.starts_with("color3c") || ty.starts_with("color4c"){atom(f.round().clamp(0.,255.) as u8)}
                 else if ty.starts_with("int") || ty.starts_with("uint"){atom(f.round())}else{atom(f)};
         }
     }
@@ -154,10 +151,10 @@ fn load_attrs<D:ScenicData>(doc:&scenic::Document,p:&mut Prim,rel:&str,a:&mut An
         let curves=attribute_curves(doc,p,&name)?;
         let paths=D::attribute_channels(p,rel,&name);
         if paths.len()!=curves.len(){return Err(error("attribute binding dimension mismatch"));}
-        let base=components(required(p,&name)?);
+        let base=doc.attribute_animation(p,&name)?.base;
         for ((path,c),v) in paths.into_iter().zip(curves).zip(base){
+            a.defaults.insert(path.clone(),v as f32);
             if let Some(c)=c{
-                a.defaults.insert(path.clone(),numeric(v)?);
                 if a.scalar_channels.insert(path,c).is_some(){return Err(error("duplicate animated attribute"));}
             }
         }
@@ -184,7 +181,8 @@ fn bind_attrs<D:ScenicData>(p:&mut Prim,rel:&str,a:&Animation,scope:&mut Prim,ro
         let stem=format!("{}{name}_animation",if rel.is_empty(){String::new()}else{format!("{rel}_")});
         let clean:String=stem.chars().map(|x|if x.is_ascii_alphanumeric(){x}else{'_'}).collect();
         let id=scenic::unique_name(&clean,|s|scope.children.iter().any(|c|c.name==s));
-        scope.children.push(encode_curve(&id,&slots)?);
+        let base=components(&prop.value).into_iter().map(|v|numeric(v).map(f64::from)).collect::<Result<Vec<_>>>()?;
+        scope.children.push(encode_curve(&id,&slots,&base)?);
         scenic::animation::bind_curve(p,&name,&format!("{root}/Animation/{id}"))?;
     }
     for child in objects(p){
@@ -388,7 +386,7 @@ impl<D: ScenicData> Document<D> {
             for l in &s.layers {
                 let mut q=l.scenic_source.clone().unwrap_or_else(||fresh("Layer",&unique(&[p.children.clone(),reserved.clone()].concat(),"Layer")));
                 named(&mut q,&l.name);set(&mut q,"visible","bool",atom(l.visible));set(&mut q,"locked","bool",atom(l.locked));
-                if let Some(c)=l.header_color{set(&mut q,"uiLayerColor","int3",Value::Tuple(c.into_iter().map(atom).collect()));}else{q.properties.remove("uiLayerColor");}
+                if let Some(c)=l.header_color{set(&mut q,"uiLayerColor","color3c",Value::Tuple(c.into_iter().map(atom).collect()));}else{q.properties.remove("uiLayerColor");}
                 let old=q.children.clone();q.children.retain(|n|n.kind!="UiKey");
                 let layer_path=format!("/{}/{}/{}",root.name,p.name,q.name);
                 write_key(l.keys.get(&1).ok_or_else(||error("missing first key"))?,&mut q,Some((&l.animation,&layer_path)))?;
