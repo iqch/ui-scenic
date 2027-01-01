@@ -17,7 +17,7 @@ fn atom(v: impl ToString) -> Value { Value::Atom(v.to_string()) }
 fn flag(p: &Prim, key: &str, default: bool) -> bool { match get(p,key) { Some(Value::Atom(s)) => s.parse().unwrap_or(default), _ => default } }
 fn pair(p: &Prim, key: &str) -> Option<[u32;2]> { match get(p,key)? { Value::Tuple(v)|Value::Array(v) if v.len()==2 => Some([number(&v[0])?,number(&v[1])?]), _ => None } }
 fn json<T: serde::de::DeserializeOwned>(p: &Prim, key: &str) -> Result<Option<T>> { match get(p,key) { None => Ok(None), Some(Value::String(s)) => serde_json::from_str(s).map(Some).map_err(|e| Error(e.to_string())), _ => Err(error("invalid editor property")) } }
-fn put_json<T: Serialize>(p: &mut Prim, key: &str, value: &T) -> Result<()> { set(p,key,"string",Value::String(serde_json::to_string(value).map_err(|e| Error(e.to_string()))?)); Ok(()) }
+fn put_json<T: Serialize>(p: &mut Prim, key: &str, value: &T) -> Result<()> { set(p,key,"json",Value::String(serde_json::to_string_pretty(value).map_err(|e| Error(e.to_string()))?)); Ok(()) }
 fn fresh(kind: &str, name: &str) -> Prim { Prim { specifier:"def".into(),kind:kind.into(),name:name.into(),..Prim::default() } }
 fn unique(children: &[Prim], prefix: &str) -> String { (1..).map(|i|format!("{prefix}{i}")).find(|n| !children.iter().any(|p| &p.name==n)).unwrap() }
 fn named(p: &mut Prim, display: &str) { set(p,"displayName","string",Value::String(display.into())); }
