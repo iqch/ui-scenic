@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R51'
-$commitMessage = 'UI-R51: Handle mouse wheel on shared numeric fields'
+$revision = 'UI-R56'
+$commitMessage = 'UI-R56: Delegate attribute animation to Scenic'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'

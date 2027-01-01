@@ -2007,7 +2007,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 [[package]]
 name = "scenic"
 version = "0.1.0"
-source = "git+https://github.com/iqch/scenic#35a5aa5a3f7d7290d61aafcbb754faf169209cd5"
+source = "git+https://github.com/iqch/scenic#1d026c408d2e1e345542a111d0ba8359c9355eb6"
 
 [[package]]
 name = "scoped-tls"

@@ -123,6 +123,11 @@ pub fn channel_menu(ui:&mut Ui,filter_id:egui::Id,l:&Animation,f:u32){
             ui.data_mut(|d|{d.insert_temp(filter_id,hidden.clone());d.insert_temp(filter_id.with("query"),query);});
 }
 fn editor<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Option<&ChannelChoices>,external:Option<egui::Id>,bands:&[Band]){
+    layer.animation.prune_empty_channels();
+    edit_contents(ui,layer,frame,frames,choices,external,bands);
+    layer.animation.prune_empty_channels();
+}
+fn edit_contents<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,choices:Option<&ChannelChoices>,external:Option<egui::Id>,bands:&[Band]){
         let changes_only=choices.is_some();
         let f=*frame;
         let locked=layer.locked;

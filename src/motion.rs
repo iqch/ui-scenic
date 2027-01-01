@@ -132,37 +132,28 @@ impl ScalarCurve {
     pub fn sample_at(&self,t:f32)->Option<f32> {
         if !t.is_finite(){return None}
         let frame=Time::new(t.max(1.));
-        let Some((&first,initial))=self.keys.first_key_value() else{return self.constant};
-        if frame<=first {
-            let slope=if !self.discrete && self.pre==PostExtrapolation::Slope {
-                self.keys.iter().nth(1).map_or(0.,|(&next,b)|match initial.interpolation {
-                    Interpolation::Hold=>0.,
-                    Interpolation::Linear=>(b.value-initial.value)/(next.get()-first.get()),
-                    Interpolation::Bezier=>if initial.outgoing[0].abs()>1e-6 {initial.outgoing[1]/initial.outgoing[0]}else{0.}
-                })
-            }else{0.};
-            return Some(initial.value-(first.get()-frame.get())*if slope.is_finite(){slope}else{0.})
-        }
-        let (&start,a)=self.keys.range(..=frame).next_back()?;
-        if frame==start{return Some(a.value);}
-        if let Some((&end,b))=self.keys.range((std::ops::Bound::Excluded(start),std::ops::Bound::Unbounded)).next(){
-            let dt=end.get()-start.get();let x=frame.get()-start.get();
-            return Some(match if self.discrete {Interpolation::Hold}else{a.interpolation} {
-                Interpolation::Hold=>a.value,
-                Interpolation::Linear=>a.value+(b.value-a.value)*x/dt,
-                Interpolation::Bezier=>{
-                    let t=solve_monotonic(x as f64,[0.,a.outgoing[0].clamp(0.,dt) as f64,(dt+b.incoming[0]).clamp(0.,dt) as f64,dt as f64]);
-                    bez(t,[a.value as f64,(a.value+a.outgoing[1]) as f64,(b.value+b.incoming[1]) as f64,b.value as f64]) as f32
-                }
-            });
-        }
-        let slope=if !self.discrete && self.post==PostExtrapolation::Slope {
-            self.keys.range(..start).next_back().map_or(0.,|(&prev,p)|match p.interpolation {
-                Interpolation::Hold=>0.,Interpolation::Linear=>(a.value-p.value)/(start.get()-prev.get()),
-                Interpolation::Bezier=>if a.incoming[0].abs()>1e-6 {a.incoming[1]/a.incoming[0]}else{0.}
-            })
-        }else{0.};
-        Some(a.value+(frame.get()-start.get())*if slope.is_finite(){slope}else{0.})
+        let mut left=self.keys.range(..=frame).rev();
+        let mut right=self.keys.range((std::ops::Bound::Excluded(frame),std::ops::Bound::Unbounded));
+        let (a,b)=match (left.next(),right.next()){
+            (Some(a),Some(b))=>(a,b),
+            (None,Some(b))=>(b,right.next().unwrap_or(b)),
+            (Some(a),None)=>(left.next().unwrap_or(a),a),
+            _=>return self.constant,
+        };
+        Some(scenic::animation::sample_pair(core_key(a),core_key(b),f64::from(frame.get()),self.discrete,
+            core_mode(self.pre),core_mode(self.post)) as f32)
+    }
+}
+pub(crate) fn core_mode(m:PostExtrapolation)->scenic::animation::Infinity{
+    use scenic::animation::Infinity;
+    match m {PostExtrapolation::Hold=>Infinity::Hold,PostExtrapolation::Slope=>Infinity::Slope}
+}
+pub(crate) fn core_key((time,k):(&Time,&ScalarKey))->scenic::animation::Key{
+    use scenic::animation::Interpolation as I;
+    scenic::animation::Key{
+        time:time.get().into(),value:k.value.into(),split:k.split,
+        incoming:k.incoming.map(f64::from),outgoing:k.outgoing.map(f64::from),
+        interpolation:match k.interpolation{Interpolation::Hold=>I::Hold,Interpolation::Linear=>I::Linear,Interpolation::Bezier=>I::Bezier},
     }
 }
 
@@ -260,7 +251,7 @@ pub fn channel_control(ui:&mut egui::Ui,state:PropertyState,writable:bool,
 
 /// Application-wide UI preference, independent of the document and undo.
 pub fn auto_key(ctx:&egui::Context)->bool {
-    ctx.data(|d|d.get_temp::<bool>(egui::Id::unique("scenic.auto_key"))).unwrap_or(false)
+    ctx.data(|d|d.get_temp::<bool>(egui::Id::unique("scenic.auto_key"))).unwrap_or(true)
 }
 pub fn auto_key_button(ui:&mut egui::Ui){
     let enabled=auto_key(ui.ctx());

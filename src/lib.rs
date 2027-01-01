@@ -64,7 +64,17 @@ impl Animation {
     }
     pub fn register(&mut self,name:&str,base:f32,discrete:bool){
         self.defaults.insert(name.into(),base);
-        self.scalar_channels.entry(name.into()).or_default().discrete=discrete;
+        if self.scalar_channels.get(name).is_some_and(|c|c.keys.is_empty()){
+            if let Some(v)=self.scalar_channels.remove(name).and_then(|c|c.constant){self.defaults.insert(name.into(),v);}
+        }else if let Some(c)=self.scalar_channels.get_mut(name){c.discrete=discrete;}
+    }
+    pub fn prune_empty_channels(&mut self){
+        let defaults=&mut self.defaults;
+        self.scalar_channels.retain(|path,c|{
+            if !c.keys.is_empty(){return true;}
+            if let Some(value)=c.constant {defaults.insert(path.clone(),value);}
+            false
+        });
     }
 }
 impl<D> Key<D>{
