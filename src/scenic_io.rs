@@ -274,9 +274,12 @@ fn read_animation(layer:&Prim)->Result<Animation>{
     Ok(out)
 }
 fn read_key<D: ScenicData>(p:&Prim)->Result<Key<D>>{
-    let tween=flag(p,"uiTween",false);
+    // New files default to Motion; uiTween is only a legacy discriminator.
+    let legacy=get(p,"uiTween").is_some();
+    let mode=if get(p,"tween").is_some(){Some(token(p,"tween")?)}else if legacy{None}else{Some("Motion")};
+    let tween=match mode {Some("Classic"|"Motion")=>true,Some("None")=>false,Some(_)=>return Err(error("invalid tween mode")),None=>flag(p,"uiTween",false)};
     let Some(a)=scope(p) else {
-        return Ok(Key{data:D::read_data(p)?,tween,motion:json::<Option<motion::MotionCurve>>(p,"uiMotion")?.flatten(),
+        return Ok(Key{data:D::read_data(p)?,tween,motion:match mode {Some("Motion")=>Some(json::<Option<motion::MotionCurve>>(p,"uiMotion")?.flatten().unwrap_or_default()),Some(_)=>None,None=>json::<Option<motion::MotionCurve>>(p,"uiMotion")?.flatten()},
             motion_channels:json(p,"uiMotionChannels")?.unwrap_or_default()});
     };
     let mut data=p.clone();
@@ -289,6 +292,7 @@ fn read_key<D: ScenicData>(p:&Prim)->Result<Key<D>>{
         let old=if get(c,"path").is_some(){k.motion_channels.insert(token(c,"path")?.into(),curve)}else{k.motion.replace(curve)};
         if old.is_some(){return Err(error("duplicate motion channel"));}
     }
+    match mode {Some("Motion")=>{k.motion.get_or_insert_with(Default::default);},Some(_)=>{k.motion=None;},None=>{}}
     Ok(k)
 }
 fn channel(a:&Prim,old:&[Prim],kind:&str,path:Option<&str>)->Prim{
@@ -307,7 +311,10 @@ fn write_key<D:ScenicData>(k:&Key<D>,p:&mut Prim,animation:Option<(&Animation,&s
     p.children.retain(|c|!(c.kind=="Scope" && c.name=="Animation" && c.specifier=="def"));
     k.data.write_data(p)?;
     for key in ["uiAnimation","uiMotion","uiMotionChannels"] {p.properties.remove(key);}
-    set(p,"uiTween","bool",atom(k.tween));
+    p.properties.remove("uiTween");
+    p.properties.remove("tween");
+    if !k.tween {set(p,"tween","token",Value::String("None".into()));}
+    else if k.motion.is_none(){set(p,"tween","token",Value::String("Classic".into()));}
     let old=std::mem::take(&mut a.children);
     a.children.extend(old.iter().filter(|c|c.specifier!="def" || !(c.kind=="MotionChannel" || (animation.is_some() && c.kind=="AnimationCurve"))).cloned());
     if let Some((original,root))=animation {
@@ -320,7 +327,7 @@ fn write_key<D:ScenicData>(k:&Key<D>,p:&mut Prim,animation:Option<(&Animation,&s
         bind_attrs::<D>(p,"",&anim,&mut a,root,&mut remaining)?;
         if let Some(path)=remaining.first(){return Err(Error(format!("unbound animated attribute: {path}")));}
     }
-    for (path,m) in k.motion.iter().map(|m|(None,m)).chain(k.motion_channels.iter().map(|(s,m)|(Some(s.as_str()),m))){
+    for (path,m) in k.motion.iter().filter(|m|**m!=motion::MotionCurve::default()).map(|m|(None,m)).chain(k.motion_channels.iter().map(|(s,m)|(Some(s.as_str()),m))){
         let mut c=channel(&a,&old,"MotionChannel",path);
         set(&mut c,"handles","float4",Value::Tuple(m.0.iter().map(atom).collect()));
         set(&mut c,"post","token",Value::String(format!("{:?}",m.1)));

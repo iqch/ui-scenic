@@ -78,7 +78,7 @@ impl Animation {
     }
 }
 impl<D> Key<D>{
-    pub fn new(data:D)->Self{Self{data,tween:false,motion:None,motion_channels:BTreeMap::new()}}
+    pub fn new(data:D)->Self{Self{data,tween:true,motion:Some(motion::MotionCurve::default()),motion_channels:BTreeMap::new()}}
 }
 impl<D> Layer<D>{
     pub fn new(name:impl Into<String>,data:D)->Self{

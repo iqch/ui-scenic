@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R56'
-$commitMessage = 'UI-R56: Delegate attribute animation to Scenic'
+$revision = 'UI-R57'
+$commitMessage = 'UI-R57: Explicit Classic tween token'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
