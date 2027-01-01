@@ -193,7 +193,8 @@ impl<D:Clone> Workspace<D>{
                 if icons::button(ui,"rotate-cw","Loop",t.looping){t.looping=!t.looping;}
                 ui.separator();
                 if prev!=t.frame{t.clock=None;}
-                ui.label(format!("{rate:.3} fps   {:.2} s",(t.frame-1) as f32/rate as f32));
+                let rate_text=format!("{rate:.3}");
+                ui.label(format!("{} fps   {:.2} s",rate_text.trim_end_matches('0').trim_end_matches('.'),(t.frame-1) as f32/rate as f32));
             }
             ui.separator();
             let l=&mut scene.layers[t.layer];
@@ -206,6 +207,7 @@ impl<D:Clone> Workspace<D>{
                     if let Some((_,key))=l.keys.range_mut(..=t.frame).next_back(){motion_editor::mode(ui,&mut key.tween,&mut key.motion);}
                 });
             }
+            if timed {crate::motion::auto_key_button(ui);}
             ui.label(&l.name);
             if icons::button(ui,if l.locked{"lock"}else{"lock-open"},"Lock layer",l.locked){l.locked=!l.locked;}
             if t.motion{
