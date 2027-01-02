@@ -397,7 +397,7 @@ impl<D: ScenicData> Document<D> {
             }
             root.children.push(p);
         }
-        if let Some(i)=index {out.roots[i]=root;}else{out.roots.push(root);} for p in &mut out.roots { strip_display_names(p); } out.validate_names()?; Ok(out)
+        if let Some(i)=index {out.roots[i]=root;}else{out.roots.push(root);} for p in &mut out.roots { strip_display_names(p); } organize_layer_animation(&mut out,|p|p.kind=="Layer")?; out.validate_names()?; Ok(out)
     }
     pub fn write_scenic(&self) -> Result<String> { Ok(scenic::write(&self.to_scenic()?)) }
     /// Refresh the retained source after saving, so newly allocated paths stay stable.
@@ -412,4 +412,38 @@ fn validate_editor_names<D>(scenes:&[Scene<D>])->Result<()> {
         for l in &s.layers {if !scenic::is_identifier(&l.name)||!layers.insert(&l.name){return Err(error("Invalid or duplicate layer name"));}}
     }
     Ok(())
+}
+
+/// Place referenced curves under the nearest application-designated layer.
+/// Call after arranging the final hierarchy, or before flattening it for editing.
+/// Shared curves are copied per layer; references within a layer share one copy.
+pub fn organize_layer_animation(doc:&mut scenic::Document,is_layer:impl Fn(&Prim)->bool)->Result<()> {
+    use std::collections::{BTreeMap,BTreeSet};
+    fn scan(p:&Prim,parent:&str,layer:Option<&str>,is_layer:&impl Fn(&Prim)->bool,curves:&mut BTreeMap<String,Prim>,refs:&mut BTreeSet<(String,String)>) {
+        let path=format!("{parent}/{}",p.name);
+        let layer=if is_layer(p){Some(path.as_str())}else{layer};
+        if p.kind.starts_with("AnimationCurve") && p.kind.ends_with('f'){curves.insert(path.clone(),p.clone());}
+        if let Some(l)=layer {for (k,v) in &p.properties {if k.ends_with(".timesamples"){if let Value::Path(s)=&v.value{refs.insert((l.to_owned(),s.clone()));}}}}
+        for c in &p.children{scan(c,&path,layer,is_layer,curves,refs);}
+    }
+    fn at<'a>(nodes:&'a mut [Prim],parts:&[&str])->Option<&'a mut Prim>{let (head,tail)=parts.split_first()?;let p=nodes.iter_mut().find(|p|p.name==*head)?;if tail.is_empty(){Some(p)}else{at(&mut p.children,tail)}}
+    fn rewrite(p:&mut Prim,parent:&str,layer:Option<&str>,is_layer:&impl Fn(&Prim)->bool,map:&BTreeMap<(String,String),String>){
+        let path=format!("{parent}/{}",p.name);let layer=if is_layer(p){Some(path.as_str())}else{layer};
+        if let Some(l)=layer{for (k,v) in &mut p.properties{if k.ends_with(".timesamples"){if let Value::Path(s)=&mut v.value{if let Some(n)=map.get(&(l.to_owned(),s.clone())){*s=n.clone();}}}}}
+        for c in &mut p.children{rewrite(c,&path,layer,is_layer,map);}
+    }
+    fn prune(p:&mut Prim,parent:&str,removed:&BTreeSet<String>){let path=format!("{parent}/{}",p.name);p.children.retain(|c|!removed.contains(&format!("{path}/{}",c.name)));for c in &mut p.children{prune(c,&path,removed);}p.children.retain(|c|!(c.kind=="Scope"&&c.name=="Animation"&&c.children.is_empty()&&c.properties.is_empty()&&c.metadata.is_empty()));}
+    let mut out=doc.clone();let mut curves=BTreeMap::new();let mut refs=BTreeSet::new();
+    for p in &out.roots{scan(p,"",None,&is_layer,&mut curves,&mut refs);}
+    let mut map=BTreeMap::new();let mut removed=BTreeSet::new();let mut retained=BTreeSet::new();
+    for (layer,old) in refs{let Some(curve)=curves.get(&old) else{continue};let target=format!("{layer}/Animation");if old.rsplit_once('/').map(|(p,_)|p)==Some(target.as_str()){retained.insert(old.clone());continue;}
+        let p=at(&mut out.roots,&layer.trim_start_matches('/').split('/').collect::<Vec<_>>()).ok_or_else(||error("missing animation layer"))?;
+        let i=match p.children.iter().position(|c|c.name=="Animation"){Some(i)=>i,None=>{p.children.push(fresh("Scope","Animation"));p.children.len()-1}};
+        let a=&mut p.children[i];if a.kind!="Scope"{return Err(error("Animation name reserved for layer scope"));}
+        let mut c=curve.clone();c.name=scenic::unique_name(&c.name,|n|a.children.iter().any(|q|q.name==n));let new=format!("{target}/{}",c.name);a.children.push(c);map.insert((layer,old.clone()),new);removed.insert(old);
+    }
+    // Keep curves referenced from outside the designated layers or by other properties.
+    fn protect(p:&Prim,layer:bool,is_layer:&impl Fn(&Prim)->bool,removed:&mut BTreeSet<String>){let layer=layer||is_layer(p);for (k,v) in &p.properties{if let Value::Path(s)=&v.value{if !layer||!k.ends_with(".timesamples"){removed.remove(s);}}}for c in &p.children{protect(c,layer,is_layer,removed);}}
+    for p in &out.roots{protect(p,false,&is_layer,&mut removed);}for s in retained{removed.remove(&s);}
+    for p in &mut out.roots{rewrite(p,"",None,&is_layer,&map);prune(p,"",&removed);}out.validate_names()?;*doc=out;Ok(())
 }
