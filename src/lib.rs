@@ -12,6 +12,7 @@ pub mod motion;
 pub mod numeric_drag;
 pub mod icons;
 pub mod motion_editor;
+pub mod regions;
 mod shell;
 pub use shell::*;
 pub const REVISION:&str=include_str!("../REVISION");
@@ -28,6 +29,7 @@ pub struct Document<D> {
 }
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Scene<D> {
+    #[serde(default)] pub regions:Vec<regions::TimingRegion>,
     pub name:String,
     pub frames:u32,
     pub layers:Vec<Layer<D>>,
@@ -94,7 +96,7 @@ impl<D> Layer<D>{
     }
 }
 impl<D> Scene<D>{
-    pub fn new(name:impl Into<String>,data:D)->Self{Self{name:name.into(),frames:120,layers:vec![Layer::new("Layer_1",data)],scenic_source:None}}
+    pub fn new(name:impl Into<String>,data:D)->Self{Self{name:name.into(),frames:120,regions:vec![],layers:vec![Layer::new("Layer_1",data)],scenic_source:None}}
 }
 impl<D> Document<D>{
     pub fn new(title:impl Into<String>,size:[u32;2],fps:Option<f64>,data:D)->Self{

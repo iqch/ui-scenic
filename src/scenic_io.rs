@@ -353,7 +353,8 @@ impl<D: ScenicData> Document<D> {
             }
             let timing=pair(s,"timing").unwrap_or([1,120]);
             if timing[0]!=1 || timing[1]==0 {return Err(error("editor requires timing starting at frame 1"));}
-            scenes.push(Scene { name:name(s),frames:timing[1],layers,scenic_source:Some(s.clone()) });
+            let regions=json::<Vec<regions::TimingRegion>>(s,"timingRegions")?.unwrap_or_default();
+            scenes.push(Scene { regions,name:name(s),frames:timing[1],layers,scenic_source:Some(s.clone()) });
         }
         let first=root.children.iter().find(|p|p.kind=="Scene");
         let size=pair(root,"size").or_else(||first.and_then(|s|pair(s,"size"))).unwrap_or([1920,1080]);
@@ -381,6 +382,7 @@ impl<D: ScenicData> Document<D> {
             named(&mut p,&s.name);set(&mut p,"timing","int2",Value::Tuple(vec![atom(1),atom(s.frames)]));
             set(&mut p,"size","int2",Value::Tuple(self.size.iter().map(|v|atom(*v)).collect()));
             if let Some(f)=self.fps {set(&mut p,"fps","float",atom(f));}else{p.properties.remove("fps");}
+            if s.regions.is_empty(){p.properties.remove("timingRegions");}else{set(&mut p,"timingRegions","json",Value::String(serde_json::to_string(&s.regions).map_err(|e|Error(e.to_string()))?));}
             p.children.retain(|n|n.kind!="Layer"||n.specifier!="def");
             let reserved:Vec<_>=s.layers.iter().filter_map(|l|l.scenic_source.clone()).collect();
             for l in &s.layers {

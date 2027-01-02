@@ -46,11 +46,11 @@ pub struct Tab<D>{
 pub enum TweenPolicy { #[default] MotionOnly, ClassicAndMotion }
 pub struct Workspace<D>{
     mode:Mode,tabs:Vec<Tab<D>>,active:usize,next:u64,dock:Option<f32>,
-    pub tools:Vec<Tool>,pub motion_editor:bool,pub tween_policy:TweenPolicy,
+    pub tools:Vec<Tool>,pub motion_editor:bool,pub timing_regions:bool,pub tween_policy:TweenPolicy,
 }
 impl<D> Workspace<D>{
     pub fn new(mode:Mode)->Self{
-        Self{mode,tabs:vec![],active:0,next:0,dock:None,tools:vec![],motion_editor:false,tween_policy:TweenPolicy::MotionOnly}
+        Self{mode,tabs:vec![],active:0,next:0,dock:None,tools:vec![],motion_editor:false,timing_regions:false,tween_policy:TweenPolicy::MotionOnly}
     }
     pub fn active_index(&self)->usize{self.active}
     pub fn activate(&mut self,index:usize)->bool{
@@ -153,9 +153,11 @@ impl<D:Clone> Workspace<D>{
         let header_rect=Rect::from_min_size(lower.available_rect_before_wrap().min,vec2(lower.available_width(),28.));
         let selected_color=doc.scenes[t.scene].layers.get(t.layer).map_or(T.accent_dim,|l|layer_header(l.header_color,true));
         lower.painter().rect_filled(header_rect,0.,selected_color);
+        let region_id=egui::Id::unique(("workspace_regions",t.id));
         lower.horizontal(|ui|{
             ui.selectable_value(&mut t.motion,false,if timed{"Timeline"}else{"Layers"});
             if timed && self.motion_editor{ui.selectable_value(&mut t.motion,true,"Motion Editor");}
+            if timed && self.timing_regions{ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|regions::button(ui,region_id));}
         });
         lower.spacing_mut().item_spacing.x=3.;
         egui::ScrollArea::horizontal().id_salt("transport").show(&mut lower,|ui|ui.horizontal(|ui|{
@@ -273,10 +275,15 @@ impl<D:Clone> Workspace<D>{
             });
         }
         let prev=t.frame;
+        let body=lower.available_rect_before_wrap();
+        let mut split=if timed && self.timing_regions{regions::split(&mut lower,region_id,body)}else{None};
+        if let Some((_,panel))=&mut split{regions::edit(panel,&mut scene.regions,t.frame,scene.frames);}
+        let lower=match &mut split{Some((content,_))=>content,None=>&mut lower};
+        let bands=regions::bands(&scene.regions,scene.frames);
         lower.push_id((t.id,t.scene),|ui|{
             if t.motion{
                 motion_editor::set_curve_names(ui,egui::Id::unique(("workspace_motion_filter",t.id,t.scene,t.layer)),host.curve_names(&scene.layers[t.layer],t.frame));
-                ui.push_id(t.layer,|ui|motion_editor::show_workspace(ui,&mut scene.layers[t.layer],&mut t.frame,scene.frames,egui::Id::unique(("workspace_motion_filter",t.id,t.scene,t.layer))));
+                ui.push_id(t.layer,|ui|motion_editor::show_workspace_regions(ui,&mut scene.layers[t.layer],&mut t.frame,scene.frames,egui::Id::unique(("workspace_motion_filter",t.id,t.scene,t.layer)),&bands));
             }else{
                 let rect=ui.available_rect_before_wrap();
                 let mut body=pane(ui,"tracks",rect);
@@ -296,7 +303,7 @@ impl<D:Clone> Workspace<D>{
             }
         });
         if t.frame!=prev{t.clock=None;}
-        if let Some(stage)=stage(&mut upper,doc.size,&mut t.pan,&mut t.zoom){host.stage(&stage,scene,&mut t.layer,t.frame,&t.tool);}
+        if let Some(stage)=stage(&mut upper,doc.size,&mut t.pan,&mut t.zoom){host.stage(&stage,scene,&mut t.layer,t.frame,&t.tool);if self.timing_regions{regions::stage_marks(&stage.painter,stage.rect,&scene.regions,t.frame);}}
     }
 }
 
@@ -668,7 +675,7 @@ fn timeline_impl<D>(ui:&mut Ui,s:&mut Scene<D>,active:&mut usize,frame:&mut u32,
         }
         if let Some(t)=motion.as_ref(){
             crate::motion_editor::paint_bands(&ruler,Rect::from_min_max(pos2(split,rect.top()),pos2(rect.right(),top)),&t.bands,|f|split+(f-0.5)*cell-offset.x,cell*0.5);
-        }
+        }else{crate::motion_editor::paint_bands(&ruler,Rect::from_min_max(pos2(split,rect.top()),pos2(rect.right(),top)),&regions::bands(&s.regions,s.frames),|f|split+(f-0.5)*cell-offset.x,cell*0.5);}
         let cx=x(*frame);
         ruler.vline(cx,top..=rect.bottom(),Stroke::new(1.5,T.playhead));
         let w=((*frame).to_string().len() as f32*7.+10.).max(22.);

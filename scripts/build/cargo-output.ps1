@@ -1,8 +1,8 @@
 param([ValidateSet('build','test','validate','publish')][string]$Mode = 'build')
 $ErrorActionPreference = 'Continue'
 $env:CARGO_TERM_COLOR = 'never'
-$revision = 'UI-R64'
-$commitMessage = 'UI-R64: Host MDI layout and mixed timeline spans'
+$revision = 'UI-R65'
+$commitMessage = 'UI-R65: Shared timing region editor'
 $revisionFiles = @(
     '.gitignore'
     'Cargo.lock'
@@ -43,6 +43,7 @@ $revisionFiles = @(
     'src/scenic_io.rs'
     'src/motion.rs'
     'src/motion_editor.rs'
+    'src/regions.rs'
     'src/numeric_drag.rs'
     'src/shell.rs'
     'src/theme.rs'

@@ -23,6 +23,8 @@ pub fn show_workspace<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u3
     editor(ui,layer,frame,frames,None,Some(id),&[]);
 }
 
+pub fn show_workspace_regions<D>(ui:&mut Ui,layer:&mut Layer<D>,frame:&mut u32,frames:u32,id:egui::Id,bands:&[Band]){editor(ui,layer,frame,frames,None,Some(id),bands);}
+
 pub type ChannelChoices=std::collections::BTreeMap<String,Vec<(u64,String)>>;
 
 /// Use the same graph and property list, with keys authored by value changes.
