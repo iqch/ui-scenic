@@ -150,17 +150,14 @@ impl<D:Clone> Workspace<D>{
         let Some(mut right)=inspector else{return};
         let timed=doc.fps.is_some();
         if !timed || !self.motion_editor{t.motion=false;}
-        let header_rect=Rect::from_min_size(lower.available_rect_before_wrap().min,vec2(lower.available_width(),28.));
-        let selected_color=doc.scenes[t.scene].layers.get(t.layer).map_or(T.accent_dim,|l|layer_header(l.header_color,true));
-        lower.painter().rect_filled(header_rect,0.,selected_color);
+        let tint=doc.scenes[t.scene].layers.get(t.layer).and_then(|l|l.header_color);
         let region_id=egui::Id::unique(("workspace_regions",t.id));
-        lower.horizontal(|ui|{
+        animation_header(&mut lower,tint,|ui|ui.horizontal(|ui|{
             ui.selectable_value(&mut t.motion,false,if timed{"Timeline"}else{"Layers"});
             if timed && self.motion_editor{ui.selectable_value(&mut t.motion,true,"Motion Editor");}
             if timed && self.timing_regions{ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|regions::button(ui,region_id));}
-        });
-        lower.spacing_mut().item_spacing.x=3.;
-        egui::ScrollArea::horizontal().id_salt("transport").show(&mut lower,|ui|ui.horizontal(|ui|{
+        }));
+        animation_transport(&mut lower,|ui|{
             egui::ComboBox::from_id_salt("scene").width(100.).selected_text(&doc.scenes[t.scene].name).show_ui(ui,|ui|{
                 for (i,s) in doc.scenes.iter().enumerate(){ui.selectable_value(&mut t.scene,i,&s.name);}
             });
@@ -222,7 +219,7 @@ impl<D:Clone> Workspace<D>{
                 motion_editor::set_curve_names(ui,id,host.curve_names(l,t.frame));
                 motion_editor::channel_menu(ui,id,&l.animation,t.frame);
             }
-        }));
+        });
         let scene_names:Vec<_>=doc.scenes.iter().enumerate().filter(|(i,_)|*i!=t.scene).map(|(_,s)|s.name.clone()).collect();
         let scene=&mut doc.scenes[t.scene];
         if scene.layers.is_empty(){scene.layers.push(Layer::new("Layer_1",host.new_layer()));}
@@ -695,6 +692,21 @@ pub fn layer_header(tint:Option<[u8;3]>,active:bool)->C{
         let mix=|a:u8,b:u8|(0.7*a as f32+0.3*b as f32).round() as u8;
         C::from_rgb(mix(base.r(),tint[0]),mix(base.g(),tint[1]),mix(base.b(),tint[2]))
     })
+}
+
+/// Shared animation dock header. Hosts may append navigation and tool rows.
+pub fn animation_header<R>(ui:&mut Ui,tint:Option<[u8;3]>,body:impl FnOnce(&mut Ui)->R)->egui::InnerResponse<R>{
+    egui::Frame::NONE.fill(layer_header(tint,true)).inner_margin(egui::Margin::symmetric(7,3)).show(ui,|ui|{
+        ui.set_width(ui.available_width());
+        body(ui)
+    })
+}
+
+/// Shared transport layout with host-specific controls appended by the caller.
+pub fn animation_transport<R>(ui:&mut Ui,body:impl FnOnce(&mut Ui)->R)->R{
+    egui::ScrollArea::horizontal().id_salt("animation_transport").show(ui,|ui|{
+        ui.horizontal(|ui|{ui.spacing_mut().item_spacing.x=3.;body(ui)}).inner
+    }).inner
 }
 
 /// Edit a name without committing invalid intermediate input.
